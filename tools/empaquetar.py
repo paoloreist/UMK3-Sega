@@ -1,4 +1,4 @@
-"""Empaqueta la beta 1.0.0.6 desde las dependencias privadas verificadas."""
+"""Empaqueta la beta 1.0.0.7 desde las dependencias privadas verificadas."""
 import argparse
 import hashlib
 import json
@@ -65,7 +65,7 @@ def main():
             name = str(file.relative_to(ROOT / "launcher"))
             include = include.replace(chr(36) + "{STAGE}\\" + name + '"', str(file) + '"')
         (folder / "instalar-archivos.nsh").write_text(include, encoding="utf-8")
-        definitions = dict(VERSION="1.0.0.6", FILEVERSION="1.0.0.6", BETA="1", STAGE=payload,
+        definitions = dict(VERSION="1.0.0.7", FILEVERSION="1.0.0.7", BETA="1", STAGE=payload,
                            TOOL=payload.parent, OUTFILE=output)
         config = "".join(f'!define {key} "{val}"\n' for key, val in definitions.items())
         (folder / "config.nsh").write_text(config, encoding="utf-8")

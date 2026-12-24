@@ -2,6 +2,21 @@
 
 [Inicio](../README.md) · [Compilación](COMPILAR.md)
 
+## Arranque local en la versión 1.0.0.7
+
+En Windows, con la beta instalada y cerrada, ejecutá desde la raíz del repositorio
+
+~~~powershell
+$port = Join-Path $env:LOCALAPPDATA 'Programs\UMK3 Port Nativo PC Beta 1'
+python -B tests\inicio_local.py $port
+~~~
+
+La prueba usa un perfil temporal, pulsa **Jugar local** en el lanzador instalado y comprueba que el propio lanzador active la sincronización. Reproduce las pulsaciones de Start que provocaban el cierre, comprueba el selector y la vida de ambos jugadores y verifica la salida del motor sin intérprete ni audio audible. El segundo argumento opcional indica dónde guardar el registro y la captura del combate.
+
+La prueba pasó en Windows 11 x64. Queda pendiente repetirla en Windows 10 x64.
+
+## Pruebas anteriores de la versión 1.0.0.6
+
 | Prueba | Resultado |
 |---|---|
 | Asistente sin ROM y con archivo incorrecto | Ambos rechazados antes de copiar el juego |

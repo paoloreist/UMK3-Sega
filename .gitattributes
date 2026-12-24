@@ -3,4 +3,7 @@
 *.png binary
 *.pdf binary
 *.mp4 binary
+# Conservar los bytes verificados en el manifiesto del instalador.
+launcher/** -text
+installer/** -text
 

@@ -327,6 +327,7 @@ class Launcher:
                 return
             env={k:v for k,v in os.environ.items() if not k.startswith(("GENESIS_NET","GENESIS_RB","RNET_","UMK3_QA","LNG_"))}
             env["UMK3_NATIVE_ONLY"]="1"
+            env.update(GENESIS_INTERLEAVE_IRQ="1",GENESIS_IRQ_ANY_YIELD="1")
             subprocess.Popen([str(player),str(rom),"--no-launcher"],cwd=net.ROOT,
                              env=env,creationflags=net.NO_WINDOW)
         except (OSError, ValueError) as error:
