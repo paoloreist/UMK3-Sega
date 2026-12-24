@@ -103,7 +103,15 @@ uint32_t umk3_startup_prepare(uint32_t pc)
     case 0x5c714:case 0x5c78c:case 0x5c822:case 0x5c904:break;
     default:return pc;
     }
-    if(getenv("UMK3_STARTUP_STOCK"))return pc;
+    /* These environment settings are fixed by the launcher per process.
+     * Never cache pad state or the live skip request in RAM. */
+    static int stock_intro = -1, online_intro = 0;
+    if (stock_intro < 0) {
+        const char *opt = getenv("UMK3_ONLINE_START_MENU");
+        online_intro = opt && strcmp(opt,"1")==0;
+        stock_intro = getenv("UMK3_STARTUP_STOCK") != NULL;
+    }
+    if (stock_intro) return pc;
     uint32_t held=(m68k_read32(0xff01fa)|m68k_read32(0xff0202))&0x80;
     unsigned pending=m68k_read8(0xffd654);
     if(pc==0x61b8e || pc==0x61bbe) {
@@ -123,9 +131,8 @@ uint32_t umk3_startup_prepare(uint32_t pc)
         static const unsigned char code[]={0x30,0x39,0,0xff,0xd6,0x4e};
         /* An online session may skip the opening logos at power-on. Set the
          * existing intro request, without synthesizing Start in the menu. */
-        const char *online_menu=getenv("UMK3_ONLINE_START_MENU");
         if(!memcmp(g_rom+pc,code,sizeof code) &&
-           (held||pending||(online_menu && strcmp(online_menu,"1")==0))) {
+           (held||pending||online_intro)) {
             m68k_write8(0xffd654,1);m68k_write8(0xff021e,1);
             m68k_write16(0xffd64e,0); /* Finish this native Sega delay. */
         }

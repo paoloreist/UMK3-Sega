@@ -17,7 +17,8 @@ def main():
     tool=work/'FullMonty_Beta1_2026-12-18'
     compiler=work/'UMK3_Port_Nativo_PC_Beta1_2026-12-18/insumos/nsis-3.11/makensis.exe'
     m=json.loads((NSIS/'PAQUETE.json').read_bytes())
-    overrides={'Manual.pdf':ROOT/'docs/Manual.pdf','FC2/MANIFEST.json':NSIS/'FC2/MANIFEST.json','LEEME.txt':NSIS/'LEEME.txt'}
+    motors=work/'Rendimiento_1011/motores'
+    overrides={'UMK3Prototype.exe':motors/'UMK3Prototype.exe','red_fc/UMK3Prototype.exe':motors/'red_fc/UMK3Prototype.exe','Manual.pdf':ROOT/'docs/Manual.pdf','FC2/MANIFEST.json':NSIS/'FC2/MANIFEST.json','LEEME.txt':NSIS/'LEEME.txt'}
     lines=[]
     for k,h in m['files'].items():
         path=Path(k)
@@ -40,7 +41,7 @@ def main():
         p=Path(tmp)
         for k in ['Unico.nsi','quitar-archivos.nsh','PAQUETE.json']:
             (p/k).write_bytes((NSIS/k).read_bytes())
-        defs=dict(VERSION='1.0.0.10',BETA=1,FILEVERSION='1.0.0.10',STAGE=payload,TOOL=tool,OUTFILE=out)
+        defs=dict(VERSION='1.0.0.11',BETA=1,FILEVERSION='1.0.0.11',STAGE=payload,TOOL=tool,OUTFILE=out,MOTOR_X64=motors/'UMK3Prototype.exe')
         (p/'config.nsh').write_text(''.join(f'!define {k} "{v}"\n' for k,v in defs.items()),encoding='utf-8-sig')
         lines+=['SetOutPath "$INSTDIR"','File "PAQUETE.json"','IfErrors failed']
         (p/'instalar-archivos.nsh').write_text('\n'.join(lines)+'\n',encoding='utf-8-sig')

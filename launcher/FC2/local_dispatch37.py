@@ -6,7 +6,7 @@ import subprocess
 
 CLIENT = Path(__file__).resolve().parent
 HOME = CLIENT.parent
-ENGINE = "eed62d6c4ac9a36073115371208dd229bf4fe26a98e6cc23ff59022572becb80"
+ENGINE = "d5c10c528a8ecec1cc2ea43425e452508ab807e0d3a22e01359c35787dd078e7"
 ROM = "75dd7e0c182a759a7e5beabbca7581ff11336c416fa4711804cf6f148fbc45c0"
 
 def original():

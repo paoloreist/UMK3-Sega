@@ -2,7 +2,7 @@
 
 [Inicio](../README.md) · [Compilación](COMPILAR.md)
 
-## Arranque local en la versión 1.0.0.10
+## Arranque local en la versión 1.0.0.11
 
 En Windows, con la beta instalada y cerrada, ejecutá desde la raíz del repositorio
 
@@ -13,13 +13,21 @@ python -B tests\inicio_local.py $port
 
 La prueba usa un perfil temporal, pulsa **Jugar local** en el lanzador instalado y comprueba que el propio lanzador active la sincronización. Reproduce las pulsaciones de Start que provocaban el cierre, comprueba el selector y la vida de ambos jugadores y verifica la salida del motor sin intérprete ni audio audible. El segundo argumento opcional indica dónde guardar el registro y la captura del combate.
 
-La prueba pasó en Windows 11 x64. Se probó la instalación desde cero y sobre la versión 1.0.0.9. La edición de GitHub rechazó una ROM ausente y otra incorrecta. Se verificó que el desinstalador conserva partidas y preferencias.
+En Windows 11 x64 se verificaron las dos variantes del instalador, tanto desde cero como sobre la 1.0.0.10. En los cuatro casos se validaron 2.524 archivos, el primer Start, el selector y la pelea. Se revisaron también Opciones, el juego local y el entrenamiento de Fightcade. La edición sin ROM rechazó el archivo ausente y uno incorrecto. Al actualizar se conservaron preferencias, partidas y el perfil de prueba. Después de desinstalar se conservaron los datos del jugador.
+
+## Velocidad y fidelidad
+
+Con la misma secuencia de entradas se compararon 3.840 cuadros por corrida frente a la 1.0.0.10. Se midió con Fluidez desactivada y activada. En cada comparación coincidieron el recorrido del combate, la captura y los estados finales del juego y del audio. El 68000 y el Z80 registraron cero instrucciones interpretadas.
+
+Una tercera corrida con el reloj normal y Fluidez activada dio 59,95 FPS en el equipo de prueba, con pantalla y audio simulados. Es una medida de la cadencia del motor. Falta medir el instalador final en el Celeron N4020 con Windows 10.
+
+## Pruebas de red de la 1.0.0.11
+
+Se comparó el estado de dos clientes en una PC. Coincidieron en conexión directa, Kaillera por servidor local y Kaillera P2P. Para Radmin se simuló el proveedor de red. Para Fightcade se usó un servidor privado con rutas de red local e Internet simuladas. También se comprobó el chat. Falta jugar entre dos equipos físicos con esta versión.
 
 ## Pruebas de red de la 1.0.0.10
 
 Se usaron dos clientes en una PC, con salida de audio simulada. Pasaron la conexión directa, Kaillera por servidor y P2P, la ruta Radmin con proveedor simulado y el puente de Fightcade con servidor privado en los recorridos de red local e Internet simulado. En dos ensayos simultáneos se perdió la conexión. Las repeticiones por separado terminaron con estados coincidentes.
-
-Queda pendiente comprobar el arranque en Windows 10 con un Celeron N4020 y jugar entre dos equipos físicos.
 
 ## Pruebas anteriores de la versión 1.0.0.6
 

@@ -1272,9 +1272,11 @@ M68kiStatus m68k_interp_step(void) {
     uint32_t fullpc=umk3_panic48_prepare(g_cpu.PC);
         uint32_t pc=fullpc&0xffffffu;
         g_cpu.PC=fullpc;
-    umk3_ram46_observe(pc);
+    if (pc >= 0xff0000u) umk3_ram46_observe(pc);
     if(umk3_native_exception46_step(pc)||umk3_native_ram_step(pc))return M68KI_OK;
-    if(umk3_native_panic48_step(fullpc)||umk3_native_error49_step(pc)||umk3_native_render_step(pc)||umk3_native_game50_step(pc)||umk3_native_cfg51_step(pc)||umk3_native_combat52_step(pc)||umk3_native_noob55_step(pc)||umk3_native_cfg56_step(pc)||umk3_native_skill57_step(pc)||umk3_native_action58_step(pc)||umk3_native_task59_step(pc)||umk3_native_return60_step(pc)||umk3_native_sleep61_step(pc)||umk3_native_literal62_step(pc)||umk3_native_callback63_step(pc)||umk3_native_late65_step(pc)||umk3_native_actions66_step(pc)||umk3_native_actions67_step(pc)||umk3_native_actions68_step(pc)||umk3_native_actions69_step(pc)||umk3_native_actions70_step(pc)||umk3_native_actions71_step(pc)||umk3_native_actions72_step(pc)||umk3_native_actions73_step(pc)||umk3_native_actions74_step(pc)||umk3_native_actions75_step(pc)||umk3_native_actions76_step(pc)||umk3_native_actions77_step(pc)||umk3_native_actions78_step(pc)||umk3_native_actions79_step(pc)||umk3_native_actions80_step(pc)||umk3_native_actions81_step(pc)||umk3_native_actions82_step(pc)||umk3_native_actions87_step(pc)||umk3_native_actions88_step(pc)||umk3_native_actions89_step(pc)||umk3_native_actions90_step(pc)||umk3_native_actions91_step(pc)||umk3_native_actions92_step(pc)||umk3_native_actions93_step(pc)||umk3_native_actions94_step(pc)||umk3_native_actions95_step(pc)||umk3_native_actions96_step(pc))return M68KI_OK;
+    if(((pc - 0xbd94u < 0xc262u - 0xbd94u) &&
+            (umk3_native_panic48_step(fullpc) || umk3_native_error49_step(pc))) ||
+            umk3_native_render_step(pc)||umk3_native_game50_step(pc)||umk3_native_cfg51_step(pc)||umk3_native_combat52_step(pc)||umk3_native_noob55_step(pc)||umk3_native_cfg56_step(pc)||umk3_native_skill57_step(pc)||umk3_native_action58_step(pc)||umk3_native_task59_step(pc)||umk3_native_return60_step(pc)||umk3_native_sleep61_step(pc)||umk3_native_literal62_step(pc)||umk3_native_callback63_step(pc)||umk3_native_late65_step(pc)||umk3_native_actions66_step(pc)||umk3_native_actions67_step(pc)||umk3_native_actions68_step(pc)||umk3_native_actions69_step(pc)||umk3_native_actions70_step(pc)||umk3_native_actions71_step(pc)||umk3_native_actions72_step(pc)||umk3_native_actions73_step(pc)||umk3_native_actions74_step(pc)||umk3_native_actions75_step(pc)||umk3_native_actions76_step(pc)||umk3_native_actions77_step(pc)||umk3_native_actions78_step(pc)||umk3_native_actions79_step(pc)||umk3_native_actions80_step(pc)||umk3_native_actions81_step(pc)||umk3_native_actions82_step(pc)||umk3_native_actions87_step(pc)||umk3_native_actions88_step(pc)||umk3_native_actions89_step(pc)||umk3_native_actions90_step(pc)||umk3_native_actions91_step(pc)||umk3_native_actions92_step(pc)||umk3_native_actions93_step(pc)||umk3_native_actions94_step(pc)||umk3_native_actions95_step(pc)||umk3_native_actions96_step(pc))return M68KI_OK;
     if(umk3_native_wait_step(pc))return M68KI_OK;
     umk3_trace_pc(pc);
     if (!pc_fetchable(pc)) { g_m68ki_bad_pc = pc; return M68KI_HALT_BADADDR; }
@@ -1351,6 +1353,68 @@ M68kiStatus m68k_interp_run(uint32_t entry_pc, uint32_t stop_pc) {
  * dispatch frame — if one shows up the loop will run past it and surface as a
  * halt/guard rather than a silent mis-return.
  * ------------------------------------------------------------------------- */
+/* AOT: only BSR, JSR and RTS can affect the native call depth.
+ * Keep the original validators, order, missing-address handling and RAM paths.
+ * Do not cache a result derived from mutable RAM. */
+static int umk3_control_checked(uint32_t pc) {
+    int native_kind=umk3_native_ram_control_kind(pc);
+    if(!native_kind) native_kind=umk3_native_render_control_kind(pc);
+    if(!native_kind) native_kind=umk3_panic48_control_kind(pc);
+    if(!native_kind) native_kind=umk3_error49_control_kind(pc);
+    if(!native_kind) native_kind=umk3_game50_control_kind(pc);
+    if(!native_kind) native_kind=umk3_cfg51_control_kind(pc);
+    if(!native_kind) native_kind=umk3_combat52_control_kind(pc);
+    if(!native_kind) native_kind=umk3_noob55_control_kind(pc);
+    if(!native_kind) native_kind=umk3_cfg56_control_kind(pc);
+    if(!native_kind) native_kind=umk3_skill57_control_kind(pc);
+    if(!native_kind) native_kind=umk3_action58_control_kind(pc);
+    if(!native_kind) native_kind=umk3_task59_control_kind(pc);
+    if(!native_kind) native_kind=umk3_return60_control_kind(pc);
+    if(!native_kind) native_kind=umk3_sleep61_control_kind(pc);
+    if(!native_kind) native_kind=umk3_literal62_control_kind(pc);
+    if(!native_kind) native_kind=umk3_callback63_control_kind(pc);
+    if(!native_kind) native_kind=umk3_late65_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions66_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions67_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions68_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions69_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions70_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions71_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions72_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions73_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions74_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions75_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions76_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions77_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions78_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions79_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions80_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions81_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions82_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions87_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions88_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions89_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions90_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions91_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions92_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions93_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions94_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions95_control_kind(pc);
+    if(!native_kind) native_kind=umk3_actions96_control_kind(pc);
+    return native_kind;
+}
+static inline int umk3_control_at(uint32_t pc) {
+    if (pc < ROM_SIZE - 1u) {
+        unsigned high = g_rom[pc];
+        if (high != 0x61u) {
+            if (high != 0x4eu) return 0;
+            unsigned low = g_rom[pc + 1];
+            if (low != 0x75u && (low & 0xc0u) != 0x80u) return 0;
+        }
+    }
+    return umk3_control_checked(pc);
+}
+
 M68kiStatus m68k_interp_run_framed(uint32_t entry_pc, uint32_t *out_exit_pc) {
     g_cpu.PC = umk3_panic48_pc(entry_pc);
     g_m68ki_insn_count = 0;
@@ -1364,15 +1428,18 @@ M68kiStatus m68k_interp_run_framed(uint32_t entry_pc, uint32_t *out_exit_pc) {
         g_cpu.PC=fullpc;
         if(pc==0xbda6u&&getenv("UMK3_QA_PANIC48_STOP")){if(out_exit_pc)*out_exit_pc=pc;return M68KI_OK;}
         if (!pc_fetchable(pc)) { g_m68ki_bad_pc = pc; return M68KI_HALT_BADADDR; }
-        umk3_ram46_observe(pc);
+        if (pc >= 0xff0000u) umk3_ram46_observe(pc);
         int unwind64=(pc==0x15b88u)&&umk3_stack64_discarded_frame(pc,depth);
         int unwind65=(pc==0x156a0u||pc==0x156a4u||pc==0x15b0au||pc==0x15b0eu)&&umk3_stack65_discarded_frame(pc,depth);
-        int native_kind=umk3_native_ram_control_kind(pc);if(!native_kind)native_kind=umk3_native_render_control_kind(pc);if(!native_kind)native_kind=umk3_panic48_control_kind(pc);if(!native_kind)native_kind=umk3_error49_control_kind(pc);if(!native_kind)native_kind=umk3_game50_control_kind(pc);if(!native_kind)native_kind=umk3_cfg51_control_kind(pc);if(!native_kind)native_kind=umk3_combat52_control_kind(pc);if(!native_kind)native_kind=umk3_noob55_control_kind(pc);if(!native_kind)native_kind=umk3_cfg56_control_kind(pc);if(!native_kind)native_kind=umk3_skill57_control_kind(pc);if(!native_kind)native_kind=umk3_action58_control_kind(pc);if(!native_kind)native_kind=umk3_task59_control_kind(pc);if(!native_kind)native_kind=umk3_return60_control_kind(pc);if(!native_kind)native_kind=umk3_sleep61_control_kind(pc);if(!native_kind)native_kind=umk3_literal62_control_kind(pc);if(!native_kind)native_kind=umk3_callback63_control_kind(pc);if(!native_kind)native_kind=umk3_late65_control_kind(pc);if(!native_kind)native_kind=umk3_actions66_control_kind(pc);if(!native_kind)native_kind=umk3_actions67_control_kind(pc);if(!native_kind)native_kind=umk3_actions68_control_kind(pc);if(!native_kind)native_kind=umk3_actions69_control_kind(pc);if(!native_kind)native_kind=umk3_actions70_control_kind(pc);if(!native_kind)native_kind=umk3_actions71_control_kind(pc);if(!native_kind)native_kind=umk3_actions72_control_kind(pc);if(!native_kind)native_kind=umk3_actions73_control_kind(pc);if(!native_kind)native_kind=umk3_actions74_control_kind(pc);if(!native_kind)native_kind=umk3_actions75_control_kind(pc);if(!native_kind)native_kind=umk3_actions76_control_kind(pc);if(!native_kind)native_kind=umk3_actions77_control_kind(pc);if(!native_kind)native_kind=umk3_actions78_control_kind(pc);if(!native_kind)native_kind=umk3_actions79_control_kind(pc);if(!native_kind)native_kind=umk3_actions80_control_kind(pc);if(!native_kind)native_kind=umk3_actions81_control_kind(pc);if(!native_kind)native_kind=umk3_actions82_control_kind(pc);if(!native_kind)native_kind=umk3_actions87_control_kind(pc);if(!native_kind)native_kind=umk3_actions88_control_kind(pc);if(!native_kind)native_kind=umk3_actions89_control_kind(pc);if(!native_kind)native_kind=umk3_actions90_control_kind(pc);if(!native_kind)native_kind=umk3_actions91_control_kind(pc);if(!native_kind)native_kind=umk3_actions92_control_kind(pc);if(!native_kind)native_kind=umk3_actions93_control_kind(pc);if(!native_kind)native_kind=umk3_actions94_control_kind(pc);if(!native_kind)native_kind=umk3_actions95_control_kind(pc);if(!native_kind)native_kind=umk3_actions96_control_kind(pc);
+        int native_kind=umk3_control_at(pc);
         if(native_kind==3 && depth==0){
             if(out_exit_pc)*out_exit_pc=m68k_read32(g_cpu.A[7])&0xffffffu;
             return M68KI_OK; /* Native capsule return is peeked, not popped. */
         }
-        if(umk3_native_panic48_step(fullpc)||umk3_native_error49_step(pc)||umk3_native_ram_step(pc)||umk3_native_render_step(pc)||umk3_native_game50_step(pc)||umk3_native_cfg51_step(pc)||umk3_native_combat52_step(pc)||umk3_native_noob55_step(pc)||umk3_native_cfg56_step(pc)||umk3_native_skill57_step(pc)||umk3_native_action58_step(pc)||umk3_native_task59_step(pc)||umk3_native_return60_step(pc)||umk3_native_sleep61_step(pc)||umk3_native_literal62_step(pc)||umk3_native_callback63_step(pc)||umk3_native_late65_step(pc)||umk3_native_actions66_step(pc)||umk3_native_actions67_step(pc)||umk3_native_actions68_step(pc)||umk3_native_actions69_step(pc)||umk3_native_actions70_step(pc)||umk3_native_actions71_step(pc)||umk3_native_actions72_step(pc)||umk3_native_actions73_step(pc)||umk3_native_actions74_step(pc)||umk3_native_actions75_step(pc)||umk3_native_actions76_step(pc)||umk3_native_actions77_step(pc)||umk3_native_actions78_step(pc)||umk3_native_actions79_step(pc)||umk3_native_actions80_step(pc)||umk3_native_actions81_step(pc)||umk3_native_actions82_step(pc)||umk3_native_actions87_step(pc)||umk3_native_actions88_step(pc)||umk3_native_actions89_step(pc)||umk3_native_actions90_step(pc)||umk3_native_actions91_step(pc)||umk3_native_actions92_step(pc)||umk3_native_actions93_step(pc)||umk3_native_actions94_step(pc)||umk3_native_actions95_step(pc)||umk3_native_actions96_step(pc)){
+        if(((pc - 0xbd94u < 0xc262u - 0xbd94u) &&
+            (umk3_native_panic48_step(fullpc) || umk3_native_error49_step(pc))) ||
+            (pc >= 0xff0000u && umk3_native_ram_step(pc)) ||
+            umk3_native_render_step(pc)||umk3_native_game50_step(pc)||umk3_native_cfg51_step(pc)||umk3_native_combat52_step(pc)||umk3_native_noob55_step(pc)||umk3_native_cfg56_step(pc)||umk3_native_skill57_step(pc)||umk3_native_action58_step(pc)||umk3_native_task59_step(pc)||umk3_native_return60_step(pc)||umk3_native_sleep61_step(pc)||umk3_native_literal62_step(pc)||umk3_native_callback63_step(pc)||umk3_native_late65_step(pc)||umk3_native_actions66_step(pc)||umk3_native_actions67_step(pc)||umk3_native_actions68_step(pc)||umk3_native_actions69_step(pc)||umk3_native_actions70_step(pc)||umk3_native_actions71_step(pc)||umk3_native_actions72_step(pc)||umk3_native_actions73_step(pc)||umk3_native_actions74_step(pc)||umk3_native_actions75_step(pc)||umk3_native_actions76_step(pc)||umk3_native_actions77_step(pc)||umk3_native_actions78_step(pc)||umk3_native_actions79_step(pc)||umk3_native_actions80_step(pc)||umk3_native_actions81_step(pc)||umk3_native_actions82_step(pc)||umk3_native_actions87_step(pc)||umk3_native_actions88_step(pc)||umk3_native_actions89_step(pc)||umk3_native_actions90_step(pc)||umk3_native_actions91_step(pc)||umk3_native_actions92_step(pc)||umk3_native_actions93_step(pc)||umk3_native_actions94_step(pc)||umk3_native_actions95_step(pc)||umk3_native_actions96_step(pc)){
             if(native_kind==2)depth++;
             else if(native_kind==3)depth--;
             if(unwind64){depth--;umk3_stack64_unwinds++;}
@@ -1463,13 +1530,16 @@ M68kiStatus m68k_interp_run_handler(uint32_t entry_pc) {
         if(pc==0xbda6u&&getenv("UMK3_QA_PANIC48_STOP")){return M68KI_OK;}
         umk3_trace_pc(pc);
         if (!pc_fetchable(pc)) { g_m68ki_bad_pc = pc; return M68KI_HALT_BADADDR; }
-        umk3_ram46_observe(pc); /* Observe even an IRQ's own unretired RAM RTE. */
+        if (pc >= 0xff0000u) umk3_ram46_observe(pc); /* Observe even an IRQ's own unretired RAM RTE. */
         if(g_cpu.A[7]==entry_sp && umk3_exception46_kind(pc)==5)return M68KI_OK;
         if(umk3_native_exception46_step(pc))continue;
         int unwind64=(pc==0x15b88u)&&umk3_stack64_discarded_frame(pc,depth);
         int unwind65=(pc==0x156a0u||pc==0x156a4u||pc==0x15b0au||pc==0x15b0eu)&&umk3_stack65_discarded_frame(pc,depth);
-        int native_kind=umk3_native_ram_control_kind(pc);if(!native_kind)native_kind=umk3_native_render_control_kind(pc);if(!native_kind)native_kind=umk3_panic48_control_kind(pc);if(!native_kind)native_kind=umk3_error49_control_kind(pc);if(!native_kind)native_kind=umk3_game50_control_kind(pc);if(!native_kind)native_kind=umk3_cfg51_control_kind(pc);if(!native_kind)native_kind=umk3_combat52_control_kind(pc);if(!native_kind)native_kind=umk3_noob55_control_kind(pc);if(!native_kind)native_kind=umk3_cfg56_control_kind(pc);if(!native_kind)native_kind=umk3_skill57_control_kind(pc);if(!native_kind)native_kind=umk3_action58_control_kind(pc);if(!native_kind)native_kind=umk3_task59_control_kind(pc);if(!native_kind)native_kind=umk3_return60_control_kind(pc);if(!native_kind)native_kind=umk3_sleep61_control_kind(pc);if(!native_kind)native_kind=umk3_literal62_control_kind(pc);if(!native_kind)native_kind=umk3_callback63_control_kind(pc);if(!native_kind)native_kind=umk3_late65_control_kind(pc);if(!native_kind)native_kind=umk3_actions66_control_kind(pc);if(!native_kind)native_kind=umk3_actions67_control_kind(pc);if(!native_kind)native_kind=umk3_actions68_control_kind(pc);if(!native_kind)native_kind=umk3_actions69_control_kind(pc);if(!native_kind)native_kind=umk3_actions70_control_kind(pc);if(!native_kind)native_kind=umk3_actions71_control_kind(pc);if(!native_kind)native_kind=umk3_actions72_control_kind(pc);if(!native_kind)native_kind=umk3_actions73_control_kind(pc);if(!native_kind)native_kind=umk3_actions74_control_kind(pc);if(!native_kind)native_kind=umk3_actions75_control_kind(pc);if(!native_kind)native_kind=umk3_actions76_control_kind(pc);if(!native_kind)native_kind=umk3_actions77_control_kind(pc);if(!native_kind)native_kind=umk3_actions78_control_kind(pc);if(!native_kind)native_kind=umk3_actions79_control_kind(pc);if(!native_kind)native_kind=umk3_actions80_control_kind(pc);if(!native_kind)native_kind=umk3_actions81_control_kind(pc);if(!native_kind)native_kind=umk3_actions82_control_kind(pc);if(!native_kind)native_kind=umk3_actions87_control_kind(pc);if(!native_kind)native_kind=umk3_actions88_control_kind(pc);if(!native_kind)native_kind=umk3_actions89_control_kind(pc);if(!native_kind)native_kind=umk3_actions90_control_kind(pc);if(!native_kind)native_kind=umk3_actions91_control_kind(pc);if(!native_kind)native_kind=umk3_actions92_control_kind(pc);if(!native_kind)native_kind=umk3_actions93_control_kind(pc);if(!native_kind)native_kind=umk3_actions94_control_kind(pc);if(!native_kind)native_kind=umk3_actions95_control_kind(pc);if(!native_kind)native_kind=umk3_actions96_control_kind(pc);
-        if(umk3_native_panic48_step(fullpc)||umk3_native_error49_step(pc)||umk3_native_ram_step(pc)||umk3_native_render_step(pc)||umk3_native_game50_step(pc)||umk3_native_cfg51_step(pc)||umk3_native_combat52_step(pc)||umk3_native_noob55_step(pc)||umk3_native_cfg56_step(pc)||umk3_native_skill57_step(pc)||umk3_native_action58_step(pc)||umk3_native_task59_step(pc)||umk3_native_return60_step(pc)||umk3_native_sleep61_step(pc)||umk3_native_literal62_step(pc)||umk3_native_callback63_step(pc)||umk3_native_late65_step(pc)||umk3_native_actions66_step(pc)||umk3_native_actions67_step(pc)||umk3_native_actions68_step(pc)||umk3_native_actions69_step(pc)||umk3_native_actions70_step(pc)||umk3_native_actions71_step(pc)||umk3_native_actions72_step(pc)||umk3_native_actions73_step(pc)||umk3_native_actions74_step(pc)||umk3_native_actions75_step(pc)||umk3_native_actions76_step(pc)||umk3_native_actions77_step(pc)||umk3_native_actions78_step(pc)||umk3_native_actions79_step(pc)||umk3_native_actions80_step(pc)||umk3_native_actions81_step(pc)||umk3_native_actions82_step(pc)||umk3_native_actions87_step(pc)||umk3_native_actions88_step(pc)||umk3_native_actions89_step(pc)||umk3_native_actions90_step(pc)||umk3_native_actions91_step(pc)||umk3_native_actions92_step(pc)||umk3_native_actions93_step(pc)||umk3_native_actions94_step(pc)||umk3_native_actions95_step(pc)||umk3_native_actions96_step(pc)){
+        int native_kind=umk3_control_at(pc);
+        if(((pc - 0xbd94u < 0xc262u - 0xbd94u) &&
+            (umk3_native_panic48_step(fullpc) || umk3_native_error49_step(pc))) ||
+            (pc >= 0xff0000u && umk3_native_ram_step(pc)) ||
+            umk3_native_render_step(pc)||umk3_native_game50_step(pc)||umk3_native_cfg51_step(pc)||umk3_native_combat52_step(pc)||umk3_native_noob55_step(pc)||umk3_native_cfg56_step(pc)||umk3_native_skill57_step(pc)||umk3_native_action58_step(pc)||umk3_native_task59_step(pc)||umk3_native_return60_step(pc)||umk3_native_sleep61_step(pc)||umk3_native_literal62_step(pc)||umk3_native_callback63_step(pc)||umk3_native_late65_step(pc)||umk3_native_actions66_step(pc)||umk3_native_actions67_step(pc)||umk3_native_actions68_step(pc)||umk3_native_actions69_step(pc)||umk3_native_actions70_step(pc)||umk3_native_actions71_step(pc)||umk3_native_actions72_step(pc)||umk3_native_actions73_step(pc)||umk3_native_actions74_step(pc)||umk3_native_actions75_step(pc)||umk3_native_actions76_step(pc)||umk3_native_actions77_step(pc)||umk3_native_actions78_step(pc)||umk3_native_actions79_step(pc)||umk3_native_actions80_step(pc)||umk3_native_actions81_step(pc)||umk3_native_actions82_step(pc)||umk3_native_actions87_step(pc)||umk3_native_actions88_step(pc)||umk3_native_actions89_step(pc)||umk3_native_actions90_step(pc)||umk3_native_actions91_step(pc)||umk3_native_actions92_step(pc)||umk3_native_actions93_step(pc)||umk3_native_actions94_step(pc)||umk3_native_actions95_step(pc)||umk3_native_actions96_step(pc)){
             if(native_kind==2)depth++;
             else if(native_kind==3)depth--;
             if(unwind64){depth--;umk3_stack64_unwinds++;}
@@ -1561,15 +1631,18 @@ M68kiStatus m68k_interp_run_ram_handler(uint32_t entry_pc, uint32_t *out_exit_pc
         g_cpu.PC=fullpc;
         if(pc==0xbda6u&&getenv("UMK3_QA_PANIC48_STOP")){if(out_exit_pc)*out_exit_pc=pc;return M68KI_OK;}
         if (!pc_fetchable(pc)) { g_m68ki_bad_pc = pc; return M68KI_HALT_BADADDR; }
-        umk3_ram46_observe(pc);
+        if (pc >= 0xff0000u) umk3_ram46_observe(pc);
         int unwind64=(pc==0x15b88u)&&umk3_stack64_discarded_frame(pc,depth);
         int unwind65=(pc==0x156a0u||pc==0x156a4u||pc==0x15b0au||pc==0x15b0eu)&&umk3_stack65_discarded_frame(pc,depth);
-        int native_kind=umk3_native_ram_control_kind(pc);if(!native_kind)native_kind=umk3_native_render_control_kind(pc);if(!native_kind)native_kind=umk3_panic48_control_kind(pc);if(!native_kind)native_kind=umk3_error49_control_kind(pc);if(!native_kind)native_kind=umk3_game50_control_kind(pc);if(!native_kind)native_kind=umk3_cfg51_control_kind(pc);if(!native_kind)native_kind=umk3_combat52_control_kind(pc);if(!native_kind)native_kind=umk3_noob55_control_kind(pc);if(!native_kind)native_kind=umk3_cfg56_control_kind(pc);if(!native_kind)native_kind=umk3_skill57_control_kind(pc);if(!native_kind)native_kind=umk3_action58_control_kind(pc);if(!native_kind)native_kind=umk3_task59_control_kind(pc);if(!native_kind)native_kind=umk3_return60_control_kind(pc);if(!native_kind)native_kind=umk3_sleep61_control_kind(pc);if(!native_kind)native_kind=umk3_literal62_control_kind(pc);if(!native_kind)native_kind=umk3_callback63_control_kind(pc);if(!native_kind)native_kind=umk3_late65_control_kind(pc);if(!native_kind)native_kind=umk3_actions66_control_kind(pc);if(!native_kind)native_kind=umk3_actions67_control_kind(pc);if(!native_kind)native_kind=umk3_actions68_control_kind(pc);if(!native_kind)native_kind=umk3_actions69_control_kind(pc);if(!native_kind)native_kind=umk3_actions70_control_kind(pc);if(!native_kind)native_kind=umk3_actions71_control_kind(pc);if(!native_kind)native_kind=umk3_actions72_control_kind(pc);if(!native_kind)native_kind=umk3_actions73_control_kind(pc);if(!native_kind)native_kind=umk3_actions74_control_kind(pc);if(!native_kind)native_kind=umk3_actions75_control_kind(pc);if(!native_kind)native_kind=umk3_actions76_control_kind(pc);if(!native_kind)native_kind=umk3_actions77_control_kind(pc);if(!native_kind)native_kind=umk3_actions78_control_kind(pc);if(!native_kind)native_kind=umk3_actions79_control_kind(pc);if(!native_kind)native_kind=umk3_actions80_control_kind(pc);if(!native_kind)native_kind=umk3_actions81_control_kind(pc);if(!native_kind)native_kind=umk3_actions82_control_kind(pc);if(!native_kind)native_kind=umk3_actions87_control_kind(pc);if(!native_kind)native_kind=umk3_actions88_control_kind(pc);if(!native_kind)native_kind=umk3_actions89_control_kind(pc);if(!native_kind)native_kind=umk3_actions90_control_kind(pc);if(!native_kind)native_kind=umk3_actions91_control_kind(pc);if(!native_kind)native_kind=umk3_actions92_control_kind(pc);if(!native_kind)native_kind=umk3_actions93_control_kind(pc);if(!native_kind)native_kind=umk3_actions94_control_kind(pc);if(!native_kind)native_kind=umk3_actions95_control_kind(pc);if(!native_kind)native_kind=umk3_actions96_control_kind(pc);
+        int native_kind=umk3_control_at(pc);
         if(native_kind==3 && depth==0 && exception_depth==0){
             if(out_exit_pc)*out_exit_pc=m68k_read32(g_cpu.A[7])&0xffffffu;
             return M68KI_OK; /* Native capsule return is peeked, not popped. */
         }
-        if(umk3_native_panic48_step(fullpc)||umk3_native_error49_step(pc)||umk3_native_ram_step(pc)||umk3_native_render_step(pc)||umk3_native_game50_step(pc)||umk3_native_cfg51_step(pc)||umk3_native_combat52_step(pc)||umk3_native_noob55_step(pc)||umk3_native_cfg56_step(pc)||umk3_native_skill57_step(pc)||umk3_native_action58_step(pc)||umk3_native_task59_step(pc)||umk3_native_return60_step(pc)||umk3_native_sleep61_step(pc)||umk3_native_literal62_step(pc)||umk3_native_callback63_step(pc)||umk3_native_late65_step(pc)||umk3_native_actions66_step(pc)||umk3_native_actions67_step(pc)||umk3_native_actions68_step(pc)||umk3_native_actions69_step(pc)||umk3_native_actions70_step(pc)||umk3_native_actions71_step(pc)||umk3_native_actions72_step(pc)||umk3_native_actions73_step(pc)||umk3_native_actions74_step(pc)||umk3_native_actions75_step(pc)||umk3_native_actions76_step(pc)||umk3_native_actions77_step(pc)||umk3_native_actions78_step(pc)||umk3_native_actions79_step(pc)||umk3_native_actions80_step(pc)||umk3_native_actions81_step(pc)||umk3_native_actions82_step(pc)||umk3_native_actions87_step(pc)||umk3_native_actions88_step(pc)||umk3_native_actions89_step(pc)||umk3_native_actions90_step(pc)||umk3_native_actions91_step(pc)||umk3_native_actions92_step(pc)||umk3_native_actions93_step(pc)||umk3_native_actions94_step(pc)||umk3_native_actions95_step(pc)||umk3_native_actions96_step(pc)){
+        if(((pc - 0xbd94u < 0xc262u - 0xbd94u) &&
+            (umk3_native_panic48_step(fullpc) || umk3_native_error49_step(pc))) ||
+            (pc >= 0xff0000u && umk3_native_ram_step(pc)) ||
+            umk3_native_render_step(pc)||umk3_native_game50_step(pc)||umk3_native_cfg51_step(pc)||umk3_native_combat52_step(pc)||umk3_native_noob55_step(pc)||umk3_native_cfg56_step(pc)||umk3_native_skill57_step(pc)||umk3_native_action58_step(pc)||umk3_native_task59_step(pc)||umk3_native_return60_step(pc)||umk3_native_sleep61_step(pc)||umk3_native_literal62_step(pc)||umk3_native_callback63_step(pc)||umk3_native_late65_step(pc)||umk3_native_actions66_step(pc)||umk3_native_actions67_step(pc)||umk3_native_actions68_step(pc)||umk3_native_actions69_step(pc)||umk3_native_actions70_step(pc)||umk3_native_actions71_step(pc)||umk3_native_actions72_step(pc)||umk3_native_actions73_step(pc)||umk3_native_actions74_step(pc)||umk3_native_actions75_step(pc)||umk3_native_actions76_step(pc)||umk3_native_actions77_step(pc)||umk3_native_actions78_step(pc)||umk3_native_actions79_step(pc)||umk3_native_actions80_step(pc)||umk3_native_actions81_step(pc)||umk3_native_actions82_step(pc)||umk3_native_actions87_step(pc)||umk3_native_actions88_step(pc)||umk3_native_actions89_step(pc)||umk3_native_actions90_step(pc)||umk3_native_actions91_step(pc)||umk3_native_actions92_step(pc)||umk3_native_actions93_step(pc)||umk3_native_actions94_step(pc)||umk3_native_actions95_step(pc)||umk3_native_actions96_step(pc)){
             if(native_kind==2)depth++;
             else if(native_kind==3)depth--;
             if(unwind64){depth--;umk3_stack64_unwinds++;}

@@ -2744,7 +2744,10 @@ int main(int argc, char *argv[])
      * two simply settle on whichever is slower. Fall back to no-vsync if the
      * driver can't provide it. */
     Uint32 renderer_flags = SDL_RENDERER_ACCELERATED;
-    if (!benchmark_frames && !runtime_uncapped)
+    /* Keep one NTSC pacer. UMK3_MANUAL_PRESENT=0 requests display sync too. */
+    const char *manual_setting = getenv("UMK3_MANUAL_PRESENT");
+    const int manual_present = !manual_setting || strcmp(manual_setting, "0") != 0;
+    if (!benchmark_frames && !runtime_uncapped && !manual_present)
         renderer_flags |= SDL_RENDERER_PRESENTVSYNC;
     SDL_Renderer *renderer = SDL_CreateRenderer(window, -1, renderer_flags);
     if (!renderer) {
@@ -2765,7 +2768,7 @@ int main(int argc, char *argv[])
     }
     SDL_RendererInfo turbo_renderer_info;
     SDL_GetRendererInfo(renderer, &turbo_renderer_info);
-    int turbo_normal_vsync = (turbo_renderer_info.flags & SDL_RENDERER_PRESENTVSYNC) != 0;
+    int turbo_normal_vsync = !benchmark_frames && !runtime_uncapped && !manual_present && (turbo_renderer_info.flags & SDL_RENDERER_PRESENTVSYNC) != 0;
     int turbo_sync_previous = -1;
     update_render_logical_size(renderer);
 

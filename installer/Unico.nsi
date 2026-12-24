@@ -23,7 +23,7 @@ VIAddVersionKey "ProductName" "UMK3 Port Nativo PC Beta 1"
 VIAddVersionKey "FileDescription" "Instalador de UMK3 Port Nativo PC Beta 1"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Ver archivos de licencias incluidos"
-Name "UMK3 Port Nativo PC Beta 1 · 1.0.0.10 · Windows x64 · Sin ROM"
+Name "UMK3 Port Nativo PC Beta 1 · 1.0.0.11 · Windows x64 · Sin ROM"
 OutFile "${OUTFILE}"
 Icon "${STAGE}\umk3.ico"
 UninstallIcon "${STAGE}\umk3.ico"
@@ -175,7 +175,7 @@ Function LeaveAssetPage
     ${NSD_SetText} $Status "Preparando música desde tu ROM..."
     Banner::show /NOUNLOAD "Preparando música desde tu ROM..."
     SetOutPath "$PLUGINSDIR\audio"
-    File "${STAGE}\UMK3Prototype.exe"
+    File "${MOTOR_X64}"
     File "${STAGE}\SDL2.dll"
     ExecWait '"$PLUGINSDIR\MusicaInstalador.exe" musica "$Rom" "$PLUGINSDIR\audio\UMK3Prototype.exe" "$MusicFile"' $1
     Banner::destroy

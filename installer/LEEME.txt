@@ -1,5 +1,5 @@
 UMK3 PORT NATIVO PC    /    BETA 1
-Windows de 64 bits   ·   versión 1.0.0.10
+Windows de 64 bits   ·   versión 1.0.0.11
 
 CÓMO EMPEZAR
 Seleccioná tu archivo original .bin de UMK3 para Genesis USA de 4 MiB.
@@ -55,3 +55,8 @@ Cerrá el juego y el cliente del port. Ejecutá el instalador en la misma carpet
 Para quitarlo, buscá Desinstalar UMK3 en Inicio o ejecutá Desinstalar UMK3.exe
 en la carpeta de instalación. Se mantienen los controles, tus partidas y la
 copia local de los datos del juego. También podés quitarlo desde Aplicaciones.
+
+
+RENDIMIENTO
+Se redujo el trabajo del procesador durante el arranque y las peleas.
+Para ver los FPS, pulsá F3. Para jugar en red, actualicen las dos PC.

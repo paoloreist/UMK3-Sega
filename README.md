@@ -2,9 +2,11 @@
 
 [![Port de Ultimate Mortal Kombat 3 para Sega Genesis](media/Portada.png)](media/Trailer.mp4)
 
-**Sega Genesis USA · Windows x64 · Beta 1 · 1.0.0.10 · sin requisito de AVX**
+**Sega Genesis USA · Windows x64 · Beta 1 · 1.0.0.11 · sin requisito de AVX**
 
 [Ver el código fuente](CODIGO.html) · [Manual interactivo](docs/Manual.pdf) · [Tráiler](media/Trailer.mp4) · [Compilar](docs/COMPILAR.md) · [Pruebas](docs/PRUEBAS.md)
+
+La versión 1.0.0.11 reduce la carga del procesador durante la pelea, tanto en juego local como en red. La mejora también se aplica con **Fluidez (F9)**. [Cómo se probó](docs/PRUEBAS.md)
 
 ## Cómo jugar
 

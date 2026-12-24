@@ -21,7 +21,7 @@
     "src/net/src"
   ],
   "defines": [
-    "-DGENESIS_BATCHED_PLANES=0",
+    "-DGENESIS_BATCHED_PLANES=1",
     "-DGENESIS_HAS_RECOMP_NET=0",
     "-DOWN_BACKEND=1",
     "-DRECOMP_LAUNCHER=0",

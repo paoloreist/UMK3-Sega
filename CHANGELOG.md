@@ -1,3 +1,9 @@
+# Beta 1 · 1.0.0.11
+
+- Los motores local y de red evitan comprobaciones innecesarias al ejecutar el código nativo. El dibujo de los planos de fondo se realiza por bloques.
+- El juego usa su propio reloj para presentar la imagen y evita una segunda espera por la pantalla. Conserva el ritmo NTSC, el sonido y la opción Fluidez (F9).
+- Se mantiene la compatibilidad con Windows x64 sin exigir AVX. Para jugar online, actualicen las dos PC. El instalador conserva los ajustes y las partidas al actualizar en la misma carpeta.
+
 # Beta 1 · 1.0.0.10
 
 - Se recompilaron los motores local y online y el configurador de controles para Windows x64 sin exigir AVX.
