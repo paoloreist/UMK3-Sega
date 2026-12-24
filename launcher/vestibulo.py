@@ -34,6 +34,7 @@ class Vestibulo:
         self.rom,self.owner,self.remember_server=rom,owner,remember_server
         self.link=None
         self.endpoint=None
+        self.connection_error=False
         self.server_list=None
         self.players={}
         self.current=None
@@ -156,6 +157,7 @@ class Vestibulo:
         except (ValueError,OSError) as error:
             self.status.set(str(error))
             return
+        self.connection_error=False
         self.status.set("Conectando al vestíbulo…")
         self.render()
 
@@ -448,22 +450,36 @@ class Vestibulo:
         kind=event["kind"]
         if kind=="connected":
             self.endpoint=event["endpoint"]
+            self.alias.set(event.get("alias",self.alias.get()))
             self.remember_server(self.server.get())
             self.status.set("Elegí un jugador para desafiarlo.")
         elif kind=="players":
             self.render_players(event["players"])
+            if self.endpoint:
+                other=event.get("others",len(self.players))
+                self.count.set(f"Conectado como {self.alias.get()}   ·   Rivales del port ({len(self.players)})")
+                if not self.current and not self.worker and not self.previous_series:
+                    self.status.set("Elegí un jugador para desafiarlo." if self.players else
+                        "Hay otros usuarios, pero ninguno figura con este port. Revisen que ambos estén en Vestíbulo Kaillera." if other else
+                        "Estás conectado. No hay otros jugadores visibles en este servidor.")
+        elif kind=="notice":
+            self.status.set(event["text"])
         elif kind=="private":
             self.receive(event)
         elif kind=="unavailable" and self.current and self.current.peer==event["peer"] and not self.worker:
             self.reset("El rival salió del vestíbulo.")
         elif kind=="error":
+            self.connection_error=True
             self.status.set(event["text"])
         elif kind=="closed":
             self.link=None
             self.endpoint=None
             self.render_players([])
+            self.count.set("Sin conexión a Kaillera")
             if self.current and not self.worker:
-                self.reset("El vestíbulo se desconectó.")
+                self.reset(self.status.get() if self.connection_error else "El vestíbulo se desconectó.")
+            elif not self.connection_error and not self.worker:
+                self.status.set("Desconectado. Tocá Conectar para volver a entrar.")
         self.render()
 
     def tick(self):

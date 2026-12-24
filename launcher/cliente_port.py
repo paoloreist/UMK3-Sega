@@ -5,12 +5,18 @@ import json
 import os
 import re
 import subprocess
-from genzero70 import digest, REPLAYS, ROM
+from hashlib import sha256
+from FC2.local_dispatch37 import ROM
+GAME = "https://www.fightcade.com/game/md_umk3u"
+REPLAYS = "https://replay.fightcade.com/fbneo/md_umk3u/"
+
+def digest(path):
+    return sha256(path.read_bytes()).hexdigest()
 
 PORT=Path(__file__).resolve().parent
 CLIENT=PORT/"FC2"
-MANIFEST="77e6e31d322cc6ab17651f782136671770df7624e2c6bb415b87726da84a465c"
-ENGINE="56283e535dddead13b018943bbb6c9fd275c91f6f5d8c41048d5ef2b9f35ed9c"
+MANIFEST="5a9f3e2bbfa775af98a6e3fc8c2225a96a7fc348bcb0d639f700fbcb0c99988c"
+ENGINE="1430d248abc3777eaaadd2f50323bc1c13e75878300ba6d63af42ec6be1df993"
 
 DELAY_FILE=PORT/"fightcade_delay.json"
 
@@ -49,8 +55,11 @@ def check():
     files=json.loads(target.read_bytes())
     for file in ("fc2_client.py","runtime/pythonw.exe","Fightcade/fc2-electron/fc2-electron.exe",
                  "Fightcade/fc2-electron/resources/app/lib/main.js",
-                 "Fightcade/fc2-electron/resources/app/lib/genzero-route.js",
-                 "permanent_handler.py","served_dispatch37.py","backend05.py","fc2_ranked.py",
+                 "Fightcade/fc2-electron/resources/app/lib/port-route.js",
+                 "permanent_handler.py","local_dispatch37.py","protocol_route.py","game_lease.py",
+                 "fc2_backend.exe","fc2_arguments.py","fc2_lan.py","nat_peer.py","owned_job.py",
+                 "Fightcade/fc2-electron/resources/app/nativefier.json",
+                 "served_dispatch37.py","backend05.py","fc2_ranked.py",
                  "fc2_detector.py","fc2_ggponet_original.dll","motor_ranked.py","motor.json",
                  "serie_nativa.py","fightcade_session.py","port_bridge_files.py","fc2_transport.py"):
         if digest(CLIENT/file)!=files[file]:

@@ -3,7 +3,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk
 import webbrowser
-import genzero70 as gz
+import json
 import cliente_port as native
 import time
 
@@ -12,7 +12,7 @@ class FightcadePanel:
     def __init__(self, launcher):
         self.app = launcher
         self.win = top = tk.Toplevel(launcher.root)
-        top.title("UMK3 | Fightcade 2")
+        top.title("UMK3 Port Nativo | Fightcade 2")
         top.transient(launcher.root)
         top.resizable(False, False)
         box = ttk.Frame(top, padding=(20, 16))
@@ -46,13 +46,10 @@ class FightcadePanel:
             self.delay_note.set("Volvé a elegir la demora")
         self.delay.bind("<<ComboboxSelected>>",self.save_delay)
         self.history_size.bind("<<ComboboxSelected>>",self.save_delay)
-        self.launch = ttk.Button(actions, text="GenZero 70 (Gens)", command=self.open)
-        self.launch.grid(row=2, column=0, sticky="ew", padx=(0, 5))
-        ttk.Button(actions, text="Abrir Fightcade instalado", command=launcher.open_fightcade).grid(
-            row=2, column=1, sticky="ew")
-        ttk.Label(box, text="Ambos tienen que abrir el port nativo. Elegí el mismo canal y el mismo modo.\n"
-                            "Casual o ranked FT2, FT3, FT5 o FT10  ·  1 vs 1  ·  Fluidez activada.", justify="left").grid(
-            row=3, column=0, sticky="w", pady=(8, 16))
+        self.more=ttk.Button(actions,text="Ajustes e historial",command=self.toggle_options)
+        self.more.grid(row=4,column=0,columnspan=2,sticky="ew",pady=(5,0))
+        ttk.Label(box,text="Los dos deben abrir el port y entrar al mismo canal.\n1 vs 1   ·   Fluidez activada   ·   Casual o ranked",justify="left").grid(
+            row=3,column=0,sticky="w",pady=(8,8))
         bar = ttk.Frame(box)
         bar.grid(row=4, column=0, sticky="ew")
         ttk.Label(bar, text="Ranked en esta PC", font=("Segoe UI", 11, "bold")).pack(side="left")
@@ -77,31 +74,41 @@ class FightcadePanel:
         self.profile = ttk.Button(links, text="Perfil en Fightcade", command=lambda:self.link("profile"))
         self.replay.grid(row=0,column=0,sticky="ew")
         self.profile.grid(row=0,column=1,sticky="ew",padx=5)
-        ttk.Button(links, text="Ranking de Genesis", command=lambda:webbrowser.open(gz.GAME)).grid(
+        ttk.Button(links, text="Ranking de Genesis", command=lambda:webbrowser.open(native.GAME)).grid(
             row=0,column=2,sticky="ew")
         ttk.Label(box, text="El marcador se verifica localmente. Consultá Rankings en Fightcade para ver el total oficial.",
                   wraplength=535).grid(row=8, column=0, sticky="w", pady=(9,0))
         self.busy = False
-        self.reload()
+        self.details=[delay_row,*actions.grid_slaves(row=3),bar,self.table,links,*box.grid_slaves(row=8)]
+        self.expanded=False
+        for item in self.details:item.grid_remove()
+
+    def toggle_options(self):
+        self.expanded=not self.expanded
+        for item in self.details:
+            if self.expanded:item.grid()
+            else:item.grid_remove()
+        self.more.configure(text="Ocultar ajustes e historial" if self.expanded else "Ajustes e historial")
+        if self.expanded and not self.rows:self.reload()
 
     def work(self, function, done):
         if self.busy:
             return
         self.busy = True
-        for btn in (self.refresh,self.launch,self.primary):
+        for btn in (self.refresh,self.more,self.primary):
             btn.configure(state="disabled")
         result = []
         def task():
             try:
                 result.append((True,function()))
             except Exception as exc:
-                result.append((False, "GenZero 70 no está disponible." if isinstance(exc, FileNotFoundError) else str(exc)))
+                result.append((False, "No se encontró el cliente del port." if isinstance(exc, FileNotFoundError) else str(exc)))
         def poll():
             if not result:
                 self.win.after(80,poll)
                 return
             self.busy = False
-            for btn in (self.refresh,self.launch,self.primary):
+            for btn in (self.refresh,self.more,self.primary):
                 btn.configure(state="normal")
             success, data = result[0]
             if success:
@@ -117,10 +124,6 @@ class FightcadePanel:
         self.profile.configure(state="disabled")
         def records():
             rows=native.history()
-            try:
-                rows.extend(gz.history())
-            except (ValueError, OSError):
-                pass
             return sorted(rows,key=lambda r:r["id"],reverse=True)
         self.work(records,self.render)
 
@@ -142,7 +145,7 @@ class FightcadePanel:
             row = self.rows[sel[0]]
             self.replay.configure(state="normal")
             self.profile.configure(state="normal" if "profile" in row else "disabled")
-            self.status.set(("Port nativo" if row.get("native") else "GenZero 70") + "    ·    " + "   →   ".join("%d–%d"%tuple(x) for x in row["points"]))
+            self.status.set("Port nativo" + "    ·    " + "   →   ".join("%d–%d"%tuple(x) for x in row["points"]))
 
     def link(self,key):
         sel = self.table.selection()
@@ -176,7 +179,7 @@ class FightcadePanel:
         self.work(native.start,self.monitor)
 
     def monitor(self,proc):
-        self.status.set("En Fightcade, elegí md_umk3u. Usá el perfil separado del port.")
+        self.status.set("En md_umk3u, Test Game abre el port local. Para jugar en red aceptá el desafío.")
         self.watch=getattr(self,"watch",0)+1
         generation=self.watch
         def tick():
@@ -189,7 +192,7 @@ class FightcadePanel:
                 path=native.CLIENT/"fc2_data/STARTUP57.json"
                 stamp=path.stat().st_mtime_ns
                 if stamp>self.watch_since and not self.busy:
-                    info=gz.load(path)
+                    info=json.loads(path.read_bytes())
                     self.watch_since=stamp
                     if info.get("stage")=="finished":
                         self.reload()
@@ -199,18 +202,4 @@ class FightcadePanel:
                 pass
             self.win.after(1000,tick)
         tick()
-
-    def open(self):
-        self.status.set("Comprobando la instalación de GenZero 70…")
-        self.work(gz.start, self.launched)
-
-    def launched(self, proc):
-        self.status.set("Abriendo Fightcade con GenZero…")
-        def poll():
-            if proc.poll() is None:
-                self.win.after(250,poll)
-            else:
-                self.status.set("Al terminar la serie, tocá Actualizar." if proc.returncode == 0
-                                else "No se pudo iniciar el cliente de GenZero.")
-        self.win.after(250,poll)
 

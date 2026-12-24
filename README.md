@@ -2,7 +2,7 @@
 
 [![Port de Ultimate Mortal Kombat 3 para Sega Genesis](media/Portada.png)](media/Trailer.mp4)
 
-**Sega Genesis USA · Windows x64 · Beta 1 · 1.0.0.7 con chat**
+**Sega Genesis USA · Windows x64 · Beta 1 · 1.0.0.10 · sin requisito de AVX**
 
 [Ver el código fuente](CODIGO.html) · [Manual interactivo](docs/Manual.pdf) · [Tráiler](media/Trailer.mp4) · [Compilar](docs/COMPILAR.md) · [Pruebas](docs/PRUEBAS.md)
 
@@ -11,6 +11,10 @@
 1. Descargá [la última beta para Windows x64](https://github.com/paoloreist/UMK3-Sega/releases/latest) y abrí el instalador sin ROM. Pulsá **Examinar** y elegí tu archivo original de Ultimate Mortal Kombat 3 para Genesis USA en formato .bin, de 4 MiB.
 2. Elegí la carpeta de instalación. La música opcional se genera desde tu archivo. El asistente prepara las copias locales para el port y Fightcade.
 3. Abrí **UMK3 Port Nativo PC Beta 1** desde Inicio o el escritorio. En **Jugar local**, pulsá F10 para configurar el teclado o el mando.
+
+**Para actualizar**, cerrá el juego, el lanzador y el cliente del port. Instalá en la misma carpeta. Para jugar online, actualicen ambas PC.
+
+**Para desinstalar**, buscá **Desinstalar UMK3** en Inicio o abrí **Desinstalar UMK3.exe** en la carpeta del juego. Se conservan tus ajustes y partidas guardadas.
 
 La ROM original no se distribuye con esta edición. El port conserva los once escenarios de Genesis, la torre, el torneo y el relevo local de cuatro personas.
 

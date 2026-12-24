@@ -2,7 +2,7 @@
 
 [Inicio](../README.md) · [Compilación](COMPILAR.md)
 
-## Arranque local en la versión 1.0.0.7
+## Arranque local en la versión 1.0.0.10
 
 En Windows, con la beta instalada y cerrada, ejecutá desde la raíz del repositorio
 
@@ -13,7 +13,13 @@ python -B tests\inicio_local.py $port
 
 La prueba usa un perfil temporal, pulsa **Jugar local** en el lanzador instalado y comprueba que el propio lanzador active la sincronización. Reproduce las pulsaciones de Start que provocaban el cierre, comprueba el selector y la vida de ambos jugadores y verifica la salida del motor sin intérprete ni audio audible. El segundo argumento opcional indica dónde guardar el registro y la captura del combate.
 
-La prueba pasó en Windows 11 x64. Queda pendiente repetirla en Windows 10 x64.
+La prueba pasó en Windows 11 x64. Se probó la instalación desde cero y sobre la versión 1.0.0.9. La edición de GitHub rechazó una ROM ausente y otra incorrecta. Se verificó que el desinstalador conserva partidas y preferencias.
+
+## Pruebas de red de la 1.0.0.10
+
+Se usaron dos clientes en una PC, con salida de audio simulada. Pasaron la conexión directa, Kaillera por servidor y P2P, la ruta Radmin con proveedor simulado y el puente de Fightcade con servidor privado en los recorridos de red local e Internet simulado. En dos ensayos simultáneos se perdió la conexión. Las repeticiones por separado terminaron con estados coincidentes.
+
+Queda pendiente comprobar el arranque en Windows 10 con un Celeron N4020 y jugar entre dos equipos físicos.
 
 ## Pruebas anteriores de la versión 1.0.0.6
 

@@ -9,6 +9,13 @@ MAGIC=b'GZ23UDP\0'
 COOKIE=0x2112a442
 MAX=4480
 
+def _usable_direct(ip,port):
+    # Apply the same policy before publishing and after receiving candidates.
+    return (1024 <= port <= 65535 and not ip.is_link_local and
+            not ip.is_multicast and not ip.is_unspecified and int(ip)!=0xffffffff and
+            not str(ip).startswith('26.') and
+            (not ip.is_loopback or os.environ.get('GENZERO_ROUTE_QA_LOOPBACK')=='1'))
+
 class DirectRoute:
     def __init__(self,key,role,send_control,timeout=3.0,force_relay=False):
         if len(key)!=32 or role not in(1,2):raise ValueError('Invalid route identity')
@@ -31,7 +38,7 @@ class DirectRoute:
         try:
             for row in socket.getaddrinfo(socket.gethostname(),None,socket.AF_INET,socket.SOCK_DGRAM):
                 ip=row[4][0]
-                if not ipaddress.ip_address(ip).is_unspecified:addresses.add((ip,port))
+                if _usable_direct(ipaddress.IPv4Address(ip),port):addresses.add((ip,port))
             # Loopback candidates are explicitly opt-in QA, never advertised
             # to an Internet peer where they would target the wrong machine.
             if os.environ.get('GENZERO_ROUTE_QA_LOOPBACK')=='1':addresses.add(('127.0.0.1',port))
@@ -54,7 +61,7 @@ class DirectRoute:
                     if tag==0x20 and n>=8 and value[1]==1:
                         mapped_port=int.from_bytes(value[2:4],'big')^(COOKIE>>16)
                         mapped_ip=socket.inet_ntoa((int.from_bytes(value[4:8],'big')^COOKIE).to_bytes(4,'big'))
-                        if ipaddress.ip_address(mapped_ip).is_global and mapped_port:addresses.add((mapped_ip,mapped_port))
+                        if ipaddress.IPv4Address(mapped_ip).is_global and _usable_direct(ipaddress.IPv4Address(mapped_ip),mapped_port):addresses.add((mapped_ip,mapped_port))
                 break
         except OSError:
             pass # Missing STUN or DNS cannot prevent relay fallback.
@@ -72,9 +79,8 @@ class DirectRoute:
         for item in items:
             if not isinstance(item,list)or len(item)!=2 or type(item[1])is not int or not 1024<=item[1]<=65535:raise ValueError('Invalid direct candidate')
             ip=ipaddress.IPv4Address(item[0])
-            if ip.is_multicast or ip.is_unspecified or int(ip)==0xffffffff or ip.is_link_local:raise ValueError('Invalid direct address')
-            if ip.is_loopback and os.environ.get('GENZERO_ROUTE_QA_LOOPBACK')!='1':continue
-            if str(ip).startswith('26.'):continue # Never silently use installed Radmin adapter as direct route.
+            # One unusable interface on an older peer must not kill the room.
+            if not _usable_direct(ip,item[1]):continue
             self.candidates.add((str(ip),item[1]))
 
     def _packet(self,kind,payload):

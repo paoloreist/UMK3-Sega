@@ -1,9 +1,9 @@
 UMK3 PORT NATIVO PC    /    BETA 1
-Windows de 64 bits   ·   18 de diciembre de 2026
+Windows de 64 bits   ·   versión 1.0.0.10
 
 CÓMO EMPEZAR
-Abrí el instalador y pulsá Examinar. Seleccioná tu archivo .bin original de
-UMK3 para Sega Genesis (USA), de 4 MiB. El manual viene incluido. La ROM no.
+Seleccioná tu archivo original .bin de UMK3 para Genesis USA de 4 MiB.
+Esta edición incluye el manual. Debés aportar la ROM.
 Para consultar los controles y los modos abrí Manual.pdf o buscalo en Inicio.
 La música del asistente es opcional. Para jugar, abrí UMK3 Port Nativo PC Beta 1
 desde el escritorio o Inicio. Elegí Jugar local para entrar al juego.
@@ -19,7 +19,8 @@ indican un envío pendiente. Vos indica recepción confirmada.
 CONTROLES
 F10 abre la configuración. F3 muestra u oculta los FPS.
 F9 cambia Fluidez en local. Tab acelera en local.
-Configurá un dispositivo por jugador. En 2 contra 2 local podés habilitar
+En red usá P1 en tu PC, incluso si el juego te ubica del lado P2.
+En local configurá un dispositivo por jugador. En 2 contra 2 local podés habilitar
 el relevo para cuatro personas.
 
 JUEGO EN RED
@@ -32,13 +33,25 @@ podés desafiar para Free Play, 1 contra 1 o 2 contra 2 y elegir una serie FT.
 FT5 se juega hasta cinco victorias. El ganador conserva su selección.
 En un mismo equipo de dos no se puede repetir personaje.
 
-Fightcade 2 tiene ajustes propios. Usá Auto en ambos equipos. Para el port
-usá la opción de casual o ranked del cliente nativo. El acceso alternativo
-a GenZero 70 requiere su instalación aparte. Las peleas ranked cuentan para la
-clasificación de Fightcade. Consultá los resultados en Replays de tu perfil.
+En Fightcade 2, pulsen Jugar casual o ranked y entren en el mismo canal.
+La ventana del port dice UMK3 Port Nativo. En md_umk3u, Test Game y Training
+abren el juego local nativo con tu configuración. Training no añade herramientas
+de práctica. El port no incluye un visor nativo para partidas de terceros.
+Para un desafío del port, ambos tienen que abrir esta versión desde el port.
+El acceso del parche de Fightcade y el de GenZero siguen siendo independientes.
+En Ajustes e historial se pueden ver los resultados y configurar la red.
+Empiecen con Auto en los dos equipos. Para ver los resultados oficiales,
+consulten el perfil de Fightcade.
 
-ALCANCE DE ESTA BETA PRIVADA
+ALCANCE DE ESTA BETA
 Los motores local y de red se ejecutan en modo nativo estricto. La ROM sigue
 siendo necesaria. Una ruta sin traducir puede interrumpir la partida.
 Guardá el instalador para reinstalar. Al desinstalar se conservan datos de
 usuario y la copia local de la ROM. No compartas la ROM ni tus perfiles.
+
+ACTUALIZAR Y DESINSTALAR
+Esta edición de Windows x64 se compiló sin exigir AVX. Actualicen ambas PC.
+Cerrá el juego y el cliente del port. Ejecutá el instalador en la misma carpeta.
+Para quitarlo, buscá Desinstalar UMK3 en Inicio o ejecutá Desinstalar UMK3.exe
+en la carpeta de instalación. Se mantienen los controles, tus partidas y la
+copia local de los datos del juego. También podés quitarlo desde Aplicaciones.

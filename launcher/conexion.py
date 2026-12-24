@@ -317,6 +317,22 @@ class Worker:
         self.proc.stdin.close()
         self.proc.stdout.close()
 
+def radmin_error(error,stage):
+    raw=str(error).casefold()
+    if "relay closed" in raw or "relay" in raw and ("rejected" in raw or "disconnect" in raw):
+        return "Radmin cerró la conexión de respaldo (relay). Volvé a crear la sala o elegí P2P directo."
+    if "invalid direct" in raw:
+        return "Radmin recibió una dirección inválida. Verifiquen el parche en ambas PC."
+    if "password" in raw or "contraseña" in raw:
+        return "Radmin rechazó el acceso. Revisen el nombre y la contraseña de la red."
+    if "membership" in raw or "pertenencia" in raw:
+        return "Se perdió el acceso a la red de Radmin. Volvé a conectar."
+    if stage=="red":
+        return "No se pudo entrar a la red de Radmin. Comprobá la red elegida y volvé a intentar."
+    if stage=="ruta":
+        return "Radmin no confirmó una ruta directa ni de respaldo. Probá P2P directo."
+    return "Entraste a Radmin, pero el rival no se conectó. Verifiquen la red y usen un código nuevo."
+
 @contextmanager
 def radmin_room(host, invite, owner, notify, cancel, network_name=DEFAULT_NETWORK):
     config = bridge_message(owner, host, invite, network_name)
@@ -337,22 +353,47 @@ def radmin_room(host, invite, owner, notify, cancel, network_name=DEFAULT_NETWOR
             end = time.monotonic() + 200
             token = None if host else invite["token"]
             udp = None
+            stage="red"
+            notify("status","Entrando a Radmin…")
             while not udp:
-                event = worker.event(cancel,end)
+                try:
+                    event=worker.event(cancel,end)
+                except InterruptedError:
+                    raise
+                except (OSError,RuntimeError,ValueError) as error:
+                    raise ConnectionError(radmin_error(error,stage)) from error
                 kind = event.get("type")
                 if kind == "room_code" and host:
                     data = decode("GZ21-",event["code"])
                     notice, token = public_radmin_code(data)
+                    stage="rival"
                     notify("code",notice)
                 elif kind == "connected":
                     udp = port(event["udp_port"])
                     tcp = port(event["tcp_port"])
                 elif kind == "status":
-                    notify("status",event.get("text",""))
+                    text=event.get("text","")
+                    if "ruta directa" in text or "UDP" in text:stage="ruta"
+                    elif "anfitrión" in text or "rival" in text or "otro jugador" in text:stage="rival"
+                    notify("status",text)
             if token is None:
                 raise RuntimeError("Radmin conectó sin entregar el código de sala.")
-            with socket.create_connection(("127.0.0.1",tcp),timeout=8) as sock:
-                yield sock,token,udp,worker
+            notify("status","Radmin conectado por "+("UDP directo." if event.get("route")=="P2P_DIRECT" else "relay de respaldo."))
+            try:
+                conn=socket.create_connection(("127.0.0.1",tcp),timeout=8)
+            except OSError as error:
+                raise ConnectionError("Radmin no pudo abrir el enlace local. Cerrá la sala y reintentá.") from error
+            with conn as sock:
+                try:
+                    yield sock,token,udp,worker
+                except OSError as error:
+                    if cancel.is_set():raise
+                    while True:
+                        try:notice=worker.events.get_nowait()
+                        except Empty:break
+                        if notice.get("type") in ("error","room_error"):
+                            raise ConnectionError(radmin_error(notice.get("text",""),stage)) from error
+                    raise
         finally:
             worker.close()
 
@@ -361,7 +402,7 @@ def game_env(seat, local_ip, udp, peer_ip, peer_port, token, settings, *, kaille
            if not k.startswith(("GENESIS_NET","GENESIS_RB","RNET_","UMK3_QA","LNG_"))
            and k!="UMK3_STARTUP_STOCK"}
     env.update(GENESIS_NETPLAY="1",GENESIS_NET_TRANSPORT="lan",GENESIS_NET_MODE="rollback",
-               GENESIS_NET_SLOT=str(seat),GENESIS_NET_INPUT_PLAYER=str(seat),GENESIS_NET_SLOTS="2",
+               GENESIS_NET_SLOT=str(seat),GENESIS_NET_INPUT_PLAYER="0",GENESIS_NET_SLOTS="2",
                GENESIS_NET_SLOT_PORTS="0,1",GENESIS_NET_PAD_TYPES="1,1",
                GENESIS_NET_BIND=f"{get_ipv4(local_ip)}:{port(udp)}",
                GENESIS_NET_PEER=f"{get_ipv4(peer_ip)}:{port(peer_port)}",
@@ -371,6 +412,10 @@ def game_env(seat, local_ip, udp, peer_ip, peer_port, token, settings, *, kaille
                UMK3_FLUIDEZ55="1" if rules.fluidez else "0",
                UMK3_ONLINE_TEAM_SIZE=str(rules.teams),UMK3_ONLINE_FT="1" if rules.target else "0",
                UMK3_ONLINE_FT_LOCK=champion)
+    if not kaillera:
+        # Direct peers already have an NTSC frame pacer and bounded prediction.
+        # Do not wait twice for an in-flight input or for the display refresh.
+        env.update(UMK3_P2P_PACER="1", RBE_RB_TIMESYNC="0", RBE_RB_GAP1_GRACE_MS="0", SDL_RENDER_VSYNC="0")
     return env
 
 def run_game(seat, ip, udp, peer, peer_port, token, rom, owner, notify, cancel, *, kaillera=False,rules=FREE_PLAY,champion="",route="directa",series=None):
@@ -391,37 +436,78 @@ def run_game(seat, ip, udp, peer, peer_port, token, rom, owner, notify, cancel, 
     env.update(adaptive.environment(profile))
     check_cancelled(cancel)
     change=f" · Delay anterior {previous}" if previous is not None and previous!=profile["delay"] else ""
-    notify("playing",adaptive.label(route,profile)+change)
+    label=adaptive.label(route,profile)+change
+    notify("playing","Medición lista. Esperando que arranquen ambos juegos…")
     path=owner/("partida-"+token[:8]+f"-p{seat+1}.log")
     path.with_suffix(".red.json").write_text(json.dumps(dict(route=route,profile=profile,format=rules.packet()),indent=2),encoding="utf8")
     with path.open("wb") as log, path.open("rb") as monitor:
         score_pattern=re.compile(rb"UMK3_FT complete=\d+,\d+ target=1 winner=([12]) team=([0-9:\-]+)")
 
         completed=[]
+        state="local"
         def forward_scores():
+            nonlocal state
             while True:
                 offset=monitor.tell()
                 line=monitor.readline()
                 if not line.endswith(b"\n"):
                     monitor.seek(offset)
                     return
+                if state!="running":
+                    if b"genesis_netplay: started transport=" in line:
+                        state="link"
+                    elif b"peer identity matches" in line:
+                        state="boot"
+                    elif (b"RB boot digest agreed" in line or b"BOOTCHECK pc=" in line or
+                          re.search(rb"\bsim=[1-9][0-9]*\b",line)):
+                        state="running"
+                        notify("playing",label)
                 score=score_pattern.match(line)
                 if score:
                     completed.append((int(score[1]),score[2].decode("ascii")))
 
         proc=subprocess.Popen([str(exe),str(rom),"--no-launcher"],cwd=ROOT,env=env,
                               stdout=log,stderr=subprocess.STDOUT,creationflags=NO_WINDOW)
-        while proc.poll() is None:
-            if rules.target:
-                forward_scores()
-            if cancel.wait(.25):
+        def detail():
+            return {"local":"Esta PC no terminó de abrir el motor.",
+                    "link":"La red respondió, pero el motor no recibió el inicio del rival.",
+                    "boot":"Los motores se conectaron, pero no pudieron iniciar el primer cuadro."}.get(state,"")
+        def stop_child():
+            if proc.poll() is None:
                 proc.terminate()
                 proc.wait(timeout=5)
-                break
-        if proc.returncode not in (0,None) and not cancel.is_set():
-            raise RuntimeError("La partida terminó con un error. Revisá el registro de la partida.")
-        if rules.target and not cancel.is_set():
-            forward_scores()
+        launched=time.monotonic()
+        warned=False
+        try:
+            while proc.poll() is None:
+                if rules.target or state!="running":
+                    forward_scores()
+                if cancel.wait(.20):
+                    stop_child()
+                    break
+                if state!="running" and time.monotonic()-launched>=5:
+                    if not warned:
+                        notify("playing",detail()+" Esperando…")
+                        warned=True
+                    if time.monotonic()-launched>=25:
+                        forward_scores()
+                        if state!="running" and proc.poll() is None:
+                            stop_child()
+                            raise TimeoutError(detail()+" Se cerró la espera. Revisá el aviso en la otra PC.")
+            if not cancel.is_set():
+                if rules.target or state!="running":forward_scores()
+                if proc.returncode not in (0,None):
+                    code=proc.returncode & 0xffffffff
+                    why={0xc000001d:"El procesador no pudo ejecutar una instrucción.",
+                         0xc0000135:"Windows no encontró una biblioteca del motor.",
+                         0xc000007b:"Windows rechazó el ejecutable o una biblioteca.",
+                         0xc0000005:"El motor tuvo un error de acceso a memoria."}
+                    hint=why.get(code,detail() or "El motor se cerró con un error.")
+                    raise RuntimeError(f"{hint} Código local 0x{code:08X}.")
+                if state!="running":
+                    raise ConnectionError(detail()+" La partida no llegó a empezar.")
+        finally:
+            stop_child()
     if not cancel.is_set():
         with path.open("rb") as log:
             if any(b"genesis_netplay: peer gone" in line for line in log):

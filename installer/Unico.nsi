@@ -1,4 +1,4 @@
-Unicode true
+﻿Unicode true
 ManifestSupportedOS all
 RequestExecutionLevel user
 SetCompressor zlib
@@ -23,7 +23,7 @@ VIAddVersionKey "ProductName" "UMK3 Port Nativo PC Beta 1"
 VIAddVersionKey "FileDescription" "Instalador de UMK3 Port Nativo PC Beta 1"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Ver archivos de licencias incluidos"
-Name "UMK3 Port Nativo PC Beta 1 · Windows x64"
+Name "UMK3 Port Nativo PC Beta 1 · 1.0.0.10 · Windows x64 · Sin ROM"
 OutFile "${OUTFILE}"
 Icon "${STAGE}\umk3.ico"
 UninstallIcon "${STAGE}\umk3.ico"
@@ -46,7 +46,7 @@ Var SetupLock
 !ifdef HAY_REPORTES
   !define MUI_FINISHPAGE_TEXT "Abrí Jugar UMK3 (con registro local) desde Inicio. La beta usa el intérprete si aparece una ruta pendiente y registra su dirección en tu PC. Podés exportarla desde Reportes de UMK3. F10 abre los controles."
 !else
-  !define MUI_FINISHPAGE_TEXT "Abrí UMK3 Port Nativo PC Beta 1 desde el escritorio o Inicio. El manual está en Inicio. F10 abre los controles."
+  !define MUI_FINISHPAGE_TEXT "Abrí UMK3 Port Nativo PC Beta 1 desde el escritorio o Inicio. El manual y Desinstalar UMK3 están en Inicio. F10 abre los controles."
 !endif
 !insertmacro MUI_PAGE_WELCOME
 Page custom AssetPage LeaveAssetPage
@@ -267,6 +267,10 @@ FunctionEnd
 !insertmacro CHECK_IN_USE ""
 !insertmacro CHECK_IN_USE "un."
 !macro REQUIRE_RELEASED PREFIX
+  Push "$INSTDIR\FC2\runtime\pythonw.exe"
+  Call ${PREFIX}CheckInUse
+  Push "$INSTDIR\red_fc\UMK3Controls.exe"
+  Call ${PREFIX}CheckInUse
   Push "$INSTDIR\red_fc\UMK3Prototype.exe"
   Call ${PREFIX}CheckInUse
   Push "$INSTDIR\FC2\Fightcade\fc2-electron\fc2-electron.exe"
@@ -298,7 +302,7 @@ Section "Juego"
   SetOutPath "$INSTDIR"
   WriteINIStr "$INSTDIR\instalacion-umk3.ini" "Paquete" "ID" "UMK3-PortNativoPC-Beta1"
   WriteINIStr "$INSTDIR\instalacion-umk3.ini" "Paquete" "Estado" "preparando"
-  WriteUninstaller "$INSTDIR\Desinstalar.exe"
+  WriteUninstaller "$INSTDIR\Desinstalar UMK3.exe"
   IfErrors failed
   !include "instalar-archivos.nsh"
   IfErrors failed
@@ -321,6 +325,8 @@ Section "Juego"
   WriteINIStr "$INSTDIR\instalacion-umk3.ini" "Paquete" "Estado" "completa"
   IfErrors failed
   Delete "$INSTDIR\datos-umk3.ini"
+  Delete "$INSTDIR\Desinstalar.exe"
+  ClearErrors
   ${If} $RegMode == 1
     CreateDirectory "${MENUROOT}"
     !ifdef QA_TAG
@@ -331,6 +337,7 @@ Section "Juego"
       CreateShortCut "${MENUROOT}\Reportes de UMK3.lnk" "$INSTDIR\Reportes\ReportesUMK3.exe" "" "$INSTDIR\umk3.ico"
     !endif
     CreateShortCut "${MENUROOT}\UMK3 Port Nativo PC Beta 1.lnk" "$INSTDIR\UMK3Launcher.exe" "" "$INSTDIR\umk3.ico"
+    CreateShortCut "${MENUROOT}\Desinstalar UMK3.lnk" "$INSTDIR\Desinstalar UMK3.exe"
     CreateShortCut "${MENUROOT}\Manual de juego.lnk" "$INSTDIR\Manual.pdf"
     CreateShortCut "${DESKROOT}\UMK3 Port Nativo PC Beta 1.lnk" "$INSTDIR\UMK3Launcher.exe" "" "$INSTDIR\umk3.ico"
     IfErrors failed
@@ -338,7 +345,8 @@ Section "Juego"
     WriteRegStr HKCU "${REGKEY}" "DisplayVersion" "${VERSION} (Beta ${BETA})"
     WriteRegStr HKCU "${REGKEY}" "InstallLocation" "$INSTDIR"
     WriteRegStr HKCU "${REGKEY}" "DisplayIcon" "$INSTDIR\umk3.ico"
-    WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Desinstalar.exe"'
+    WriteRegStr HKCU "${REGKEY}" "UninstallString" '"$INSTDIR\Desinstalar UMK3.exe"'
+    WriteRegStr HKCU "${REGKEY}" "QuietUninstallString" '"$INSTDIR\Desinstalar UMK3.exe" /S'
     WriteRegDWORD HKCU "${REGKEY}" "NoModify" 1
     WriteRegDWORD HKCU "${REGKEY}" "NoRepair" 1
   ${EndIf}
@@ -362,6 +370,7 @@ Section "Uninstall"
     Delete "${MENUROOT}\UMK3 Port Nativo PC Beta 1.lnk"
     Delete "${MENUROOT}\Jugar UMK3 (con registro local).lnk"
     Delete "${MENUROOT}\Reportes de UMK3.lnk"
+    Delete "${MENUROOT}\Desinstalar UMK3.lnk"
     Delete "${MENUROOT}\Manual de juego.lnk"
     Delete "${DESKROOT}\UMK3 Port Nativo PC Beta 1.lnk"
     !ifdef QA_TAG
@@ -374,7 +383,7 @@ Section "Uninstall"
   RMDir "$INSTDIR\FC2\Fightcade\emulator\fbneo\roms\megadrive"
   !include "quitar-archivos.nsh"
   Delete "$INSTDIR\instalacion-umk3.ini"
-  Delete "$INSTDIR\Desinstalar.exe"
+  Delete "$INSTDIR\Desinstalar UMK3.exe"
   Delete "$INSTDIR\datos-umk3.ini"
   RMDir "$INSTDIR"
   IfFileExists "$INSTDIR\*.*" 0 +2

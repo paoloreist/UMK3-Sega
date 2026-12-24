@@ -19,7 +19,12 @@ class Session:
             raise ValueError("Elegí una casual o ranked FT2, FT3, FT5 o FT10 de UMK3 Genesis en ambos ports.")
         if not local and (fixture or d["frames"] is not None or d["mode"]!="fightcade-served"):
             raise ValueError("Se requiere una partida nueva desde Fightcade.")
-        port=Path(read(ROOT/"motor.json")["port"])
+        port=(ROOT/read(ROOT/"motor.json")["port"]).resolve(strict=True)
+        if getattr(self,"gameplay_route","fightcade")=="lan":
+            lane=getattr(self,"native_lane",None)
+            if type(lane) is not int or not 1024<=lane<=65535:
+                raise ValueError("La ruta local del desafío no está lista.")
+            write(self.directory/"lan.json",{"loopback_port":lane})
         write(self.directory/"descriptor.json",d)
         self.log=(self.directory/"bridge.log").open("wb")
         self.proc=subprocess.Popen([str(port/"radmin/python32/python.exe"),"-B","-X","utf8",

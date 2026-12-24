@@ -7,7 +7,7 @@ import collections,hashlib,hmac,ipaddress,json,secrets,select,socket,struct,thre
 
 COOKIE=0x2112A442
 HEAD=struct.Struct('!4s16sBBQ')
-PROBE,CONSENT,CONTROL,CONTROL_ACK,GAME=range(1,6)
+PROBE,CONSENT,CONTROL,CONTROL_ACK,GAME,NATIVE=range(1,7)
 DEFAULT_STUN=(('stun.cloudflare.com',3478),)
 
 def endpoint(value,allow_loopback=False):
@@ -50,6 +50,7 @@ class Peer:
    self.local.close();self.external.close();raise
   self.local.setblocking(False)
   if hasattr(socket,'SIO_UDP_CONNRESET'):self.local.ioctl(socket.SIO_UDP_CONNRESET,False)
+  self.native_lane=None;self.native_target=None
   self.local_port=self.local.getsockname()[1];self.native_port=None;self.epoch=None;self.learn_client=False;self.pending_game=collections.deque(maxlen=64)
   self.app_socket,self.stream=socket.socketpair();self.app_socket.setblocking(False);self.stream.setblocking(False)
   self.stop=threading.Event();self.gathered=threading.Event();self.ready=threading.Event();self.lock=threading.RLock();self.error=None
@@ -79,6 +80,30 @@ class Peer:
   # The served SDK picks its own UDP source port at startup.
   if len(epoch)!=16:raise ValueError('Sesión GGPO inválida.')
   with self.lock:self.epoch=epoch;self.learn_client=True
+ def open_native_lane(self):
+  if not (self.learn_client and self.ready.is_set() and self.peer and self.data_key):
+   raise RuntimeError('La conexión local no está confirmada.')
+  if self.native_lane is not None:raise RuntimeError('El canal de juego ya está abierto.')
+  lane=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
+  try:
+   lane.bind(('127.0.0.1',0))
+   if hasattr(socket,'SIO_UDP_CONNRESET'):lane.ioctl(socket.SIO_UDP_CONNRESET,False)
+   lane.setblocking(False)
+   self.stats.update(native_sent=0,native_received=0)
+   self.native_lane=lane
+   return lane.getsockname()[1]
+  except BaseException:
+   lane.close()
+   raise
+ def forward_native(self):
+  try:data,addr=self.native_lane.recvfrom(1201)
+  except (BlockingIOError,ConnectionResetError):return
+  if addr[0]!='127.0.0.1' or not self.ready.is_set() or self.peer is None:return
+  if not HEAD.size+16<=len(data)<=1100 or not data.startswith(b'GZN6') or data[20]!=self.role:return
+  if self.native_target is None:self.native_target=addr
+  if self.native_target!=addr:return
+  self.send(NATIVE,data,self.peer)
+  self.stats['native_sent']+=1
  def detach(self):
   with self.lock:self.native_port=None;self.epoch=None;self.pending_game.clear()
  def route(self):return 'P2P_NAT'if self.ready.is_set()else'PROBING_DIRECT'
@@ -106,6 +131,14 @@ class Peer:
    if self.peer_nonce:self.activate()
    return
   if not self.ready.is_set()or addr!=self.peer:return
+  if kind==NATIVE:
+   if (self.native_lane and self.native_target and self.learn_client
+       and HEAD.size+16<=len(payload)<=1100 and payload.startswith(b'GZN6') and payload[20]==role):
+    try:
+     self.native_lane.sendto(payload,self.native_target)
+     self.stats['native_received']+=1
+    except (BlockingIOError,ConnectionResetError):pass
+   return
   if kind not in(CONTROL,CONTROL_ACK,GAME):return
   self.last_rx=now
   if kind==CONTROL and 4<len(payload)<=904:
@@ -165,6 +198,7 @@ class Peer:
     if self.negotiation_started and not self.ready.is_set()and now-self.negotiation_started>self.timeout:raise TimeoutError('No se pudo abrir la conexión P2P automática. Podés jugar por servidor Kaillera o activar Radmin antes de reintentar.')
     if self.ready.is_set()and now-self.last_rx>self.timeout:raise TimeoutError('Se perdió la conexión P2P automática.')
     readers=[self.external,self.local]
+    if self.native_lane is not None:readers.append(self.native_lane)
     if len(self.control_wait)<32:readers.append(self.stream)
     readable,_,_=select.select(readers,[],[],.01)
     for sock in readable:
@@ -182,6 +216,7 @@ class Peer:
          self.stats['stun_responses']+=1
        continue
       self.receive(data,addr,now)
+     elif sock is self.native_lane:self.forward_native()
      elif sock is self.stream:
       body=sock.recv(900)
       if not body:return
@@ -215,3 +250,4 @@ class Peer:
    for sock in(self.external,self.local,self.stream):sock.close()
  def close(self):
   self.stop.set();self.app_socket.close();self.thread.join(timeout=3)
+  if self.native_lane is not None:self.native_lane.close()

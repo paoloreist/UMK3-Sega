@@ -1918,6 +1918,13 @@ int rnet_sched_on_remote_miss(int slot, uint32_t sim, uint32_t wire,
         }
         invent_reason = "TIP_STALE";
         g_admit_invent_tip_stale++;
+    } else if (s_gap1_legacy && gap >= 2u && gap <= (uint32_t)pred &&
+               getenv("UMK3_P2P_PACER") && !strcmp(getenv("UMK3_P2P_PACER"),"1")) {
+        /* Missing input inside the negotiated prediction window: do not
+         * turn network transit into a fixed 40 ms frame. Boot, lockstep,
+         * refill and the prediction cap above still take priority. */
+        invent_reason = "P2P_BOUNDED";
+        g_admit_invent_runway_empty++;
     } else if (s_gap1_legacy && gap == 1u) {
         /* §29: §28's per-miss Case A wait was reverted — soak data showed
          * remote_lead sitting at a rock-stable D-1 the whole match under

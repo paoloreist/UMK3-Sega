@@ -16,7 +16,10 @@ SYSTEM = ["user32", "gdi32", "winmm", "imm32", "ole32", "oleaut32", "version",
 
 
 def run(*args):
-    subprocess.run([str(x) for x in args], check=True, cwd=ROOT)
+    cmd=[str(x) for x in args]
+    if cmd[1:2] in (["cc"], ["c++"]):
+        cmd[2:2]=["-target","x86_64-windows-gnu","-mcpu=baseline"]
+    subprocess.run(cmd, check=True, cwd=ROOT)
 
 
 def main():
@@ -82,6 +85,11 @@ def main():
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.j) as pool:
         objects = dict(pool.map(compile_one, units))
+    if "local" in modes:
+        run(zig, "cc", "-O3", "-s", "-DNDEBUG", "-std=gnu11", "-D_CRT_SECURE_NO_WARNINGS",
+            *includes, "src/controls_standalone.c",
+            *[o for name,o in objects.items() if name.endswith(("/app_config.c","/gamepad.c","/local_relay.c","/local/input_map.c"))],
+            lib / "SDL2.lib", *["-l" + x for x in SYSTEM], "-mwindows", "-o", out / "UMK3Controls.exe")
     for mode in modes:
         folder = out / mode
         folder.mkdir(exist_ok=True)

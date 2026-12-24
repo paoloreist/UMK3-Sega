@@ -1,15 +1,15 @@
-"""One foreground game per GenZero installation, even across launchers."""
+"""One foreground game per native port installation, even across launchers."""
 import ctypes as C
 from ctypes import wintypes as W
 import hashlib
 from pathlib import Path
 
-BUSY = 'Ya hay una partida de GenZero abierta o pausada. Usá Terminar partida antes de iniciar otra.'
+BUSY = 'Cerrá la partida del port que está abierta en Fightcade y volvé a intentarlo.'
 
 
 def mutex_name(root):
     path = str(Path(root).resolve()).casefold()
-    return 'Local\\GenZeroGame-' + hashlib.sha256(path.encode('utf-8')).hexdigest()
+    return 'Local\\UMK3PortGame-' + hashlib.sha256(path.encode('utf-8')).hexdigest()
 
 
 def api():

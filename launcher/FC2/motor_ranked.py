@@ -38,7 +38,7 @@ import os,ipaddress,secrets,subprocess
 from serie_nativa import SerieNativa
 from fc2_ranked import Timeline
 ROOT=Path(__file__).resolve().parent
-ENGINE="56283e535dddead13b018943bbb6c9fd275c91f6f5d8c41048d5ef2b9f35ed9c"
+ENGINE="1430d248abc3777eaaadd2f50323bc1c13e75878300ba6d63af42ec6be1df993"
 ROM="bf2da4a7ae7aa428b0b316581f65b280dc3ba356"
 SDK_QA="0be1e5d1d3843e435c40774bd861dca2fb0ac49539bc1cff85c2498a55a70a7e"
 SDK_LIVE="a7721eafb66fed1c0383b4dbc62ad61e9837acab9762586fe9fe39adbe1615a8"
@@ -65,7 +65,7 @@ def dial(client):
     port=client.request["server_port"]
     library=ROOT/("fc2_ggponet_loopback.dll" if client.qa else "fc2_ggponet_original.dll")
     require(sha256(library.read_bytes()).hexdigest()==(SDK_QA if client.qa else SDK_LIVE),
-            "No coincide el SDK de GenZero 70.")
+            "No coincide la biblioteca de red de Fightcade.")
     require(struct.calcsize("P")==4 and C.sizeof(Callbacks)==28,"Se requiere el adaptador x86.")
     with socket.socket():
         pass
@@ -190,6 +190,12 @@ class Native:
     def __init__(self,directory):
         self.directory=directory
         self.request=d=read(directory/"descriptor.json")
+        self.lane=None
+        if (directory/"lan.json").is_file():
+            self.lane=read(directory/"lan.json").get("loopback_port")
+            require(type(self.lane) is int and 1024<=self.lane<=65535,
+                    "Canal local de Fightcade inválido.")
+        self.phase="initialize"
         self.qa=os.environ.get("GENZERO_QA_ISOLATED")=="1"
         validate(d,self.qa)
         self.side=d["player"]
@@ -241,33 +247,59 @@ class Native:
     def status(self,message,stage="connecting"):
         write(ROOT/"fc2_data/STARTUP57.json",dict(stage=stage,message=message))
 
+    def mark_link(self,phase):
+        self.phase=phase
+        # No IP addresses, nonce, account name, match ID or network token.
+        write(self.directory/"enlace.json",dict(route="lan" if self.lane else "fightcade",
+              phase=phase,sdk=self.connected,identified=self.remote_nonce is not None,
+              received_offer=self.remote is not None,linked=bool(self.peer and self.peer.ready.is_set())))
+
     def setup_link(self):
+        self.mark_link("sdk")
         self.status("Esperando al otro port nativo en Fightcade…")
         dial(self)
         self.sdk_ready=True
         self.wait_for(lambda:self.connected,45,"Fightcade no conectó a ambos jugadores.")
         # Only the two accepted clients exchange temporary connection candidates.
+        self.mark_link("identity")
         self.hello=f"TGZ1|{self.side}|NATIVE70|{self.identity}|{self.nonce}"
         self.wait_for(self.identify,25,"El rival no confirmó la versión del port.")
         first,second=(self.nonce,self.remote_nonce) if self.side==1 else (self.remote_nonce,self.nonce)
         self.token=sha256((self.identity+first+second).encode()).hexdigest()
-        self.peer=self.nat.Peer(self.side,self.identity[:32],self.token,
-                               stun_servers=() if self.qa else self.nat.DEFAULT_STUN,
-                               allow_loopback=self.qa,lan_candidates=self.qa,timeout=22)
-        self.wait_for(self.peer.gathered.is_set,8,"No se pudo preparar la conexión del port.")
-        self.address=next((ip for ip,_ in self.peer.candidates if self.allowed(ip)),None)
-        require(self.address,"No se encontró una dirección P2P para el port.")
-        port=next(p for ip,p in self.peer.candidates if ip==self.address)
-        desc=dict(v=56,room=self.identity[:32],role=self.side,candidates=[[self.address,port]])
-        sig=self.nat.signed_descriptor(desc,self.peer.key)
-        self.hello=f"TGZ1|{self.side}|PORT70|{self.identity}|{self.nonce}|{self.address}|{port}|{sig}"
-        self.last_hello=0
-        self.wait_for(self.offer,30,"El rival no confirmó el mismo port o no pudo conectar por P2P.")
+        if self.lane:
+            # LAN proxy has been verified in both directions and registered with Fightcade.
+            # Drop only the redundant public address discovery. The inner peer still needs
+            # the accepted challenge, matching engine/settings, consent and session proof.
+            self.mark_link("lan_native")
+            self.status("Red local confirmada. Enlazando los dos ports…")
+            self.peer=self.nat.Peer(self.side,self.identity[:32],self.token,stun_servers=(),
+                                    allow_loopback=True,lan_candidates=False,timeout=18)
+            endpoint=dict(v=56,room=self.identity[:32],role=self.other,candidates=[["127.0.0.1",self.lane]])
+            self.peer.set_remote(endpoint,self.nat.signed_descriptor(endpoint,self.peer.key))
+            self.wait_for(self.peer.ready.is_set,14,"La red local respondió, pero el otro port no abrió el juego. Revisen que ambas PC tengan la misma actualización.")
+        else:
+            self.mark_link("internet_address")
+            self.peer=self.nat.Peer(self.side,self.identity[:32],self.token,
+                                   stun_servers=() if self.qa else self.nat.DEFAULT_STUN,
+                                   allow_loopback=self.qa,lan_candidates=self.qa,timeout=22)
+            self.wait_for(self.peer.gathered.is_set,8,"No se pudo preparar la conexión del port.")
+            self.address=next((ip for ip,_ in self.peer.candidates if self.allowed(ip)),None)
+            require(self.address,"No se encontró una dirección P2P para el port.")
+            port=next(p for ip,p in self.peer.candidates if ip==self.address)
+            desc=dict(v=56,room=self.identity[:32],role=self.side,candidates=[[self.address,port]])
+            sig=self.nat.signed_descriptor(desc,self.peer.key)
+            self.hello=f"TGZ1|{self.side}|PORT70|{self.identity}|{self.nonce}|{self.address}|{port}|{sig}"
+            self.last_hello=0
+            self.mark_link("exchange")
+            self.wait_for(self.offer,30,"No llegó la dirección de juego del otro port por Fightcade.")
+        self.mark_link("confirmed_channel")
         self.peer.app_socket.setblocking(False)
         self.peer.app_socket.sendall(bytes.fromhex(self.token))
         self.confirm=bytearray()
         self.wait_for(self.paired,10,"El rival no confirmó la sesión nativa.")
+        self.mark_link("calibration")
         self.measure_link()
+        self.mark_link("ready")
 
     def measure_link(self):
         self.status("Midiendo la conexión entre los dos jugadores…")
@@ -316,6 +348,8 @@ class Native:
             self.remote_nonce=parts[4]
             return
         if kind=="PORT70":
+            if self.lane:
+                raise ValueError("La otra PC pidió la conexión por Internet dentro de la misma red. Actualicen ambos ports a la misma versión.")
             require(len(parts)==8 and self.remote_nonce==parts[4] and parts[3]==self.identity and re.fullmatch("[0-9a-f]{32}",parts[4]),
                     "El otro port usa una versión o un formato incompatible.")
             ip,p=parts[5],int(parts[6])
@@ -337,6 +371,8 @@ class Native:
             self.receive(self.inbox.pop(0))
         if self.disconnected and not self.series.done and not (
             self.series.peer_applied if self.series.index else False):
+            if self.phase=="sdk":
+                raise ConnectionError("Fightcade se desconectó antes de enlazar las dos PC. Revisen el aviso del rival.")
             raise ConnectionError("Se desconectó Fightcade antes de completar la serie.")
         if self.peer and self.peer.error:
             raise ConnectionError(self.peer.error)
@@ -344,6 +380,7 @@ class Native:
             _,ip,p,signature=self.remote
             desc=dict(v=56,room=self.identity[:32],role=self.other,candidates=[[ip,p]])
             self.peer.set_remote(desc,signature)
+            self.mark_link("direct_udp")
 
     def wait_for(self,condition,seconds,message):
         deadline=time.monotonic()+seconds
@@ -361,6 +398,7 @@ class Native:
     def start_port(self):
         title=f"FT{self.request['ranked']}    {self.score[0]} – {self.score[1]}    Pelea {self.index}" if self.request["ranked"] else "Casual · Elegí personaje"
         self.status(title+f"    Delay {self.delay}f"+(f" · {self.network_label()}  {self.tuning['rtt_ms']} ms  ·  RB {self.tuning['pred']}  ·  Paquete {self.tuning['bundle']}" if self.tuning else ""),"playing")
+        self.mark_link("game")
         self.game=self.directory/f"pelea{self.index}"
         self.game.mkdir()
         from formato_partida import MatchFormat

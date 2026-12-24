@@ -1,9 +1,9 @@
 """Atomic JSON handoff between the Windows test processes."""
-import json
+import json, uuid
 import time
 
 def write(path,data,*,indent=None):
-    temp=path.with_suffix(".tmp")
+    temp=path.with_name(path.name+"."+uuid.uuid4().hex+".tmp")
     temp.write_text(json.dumps(data,indent=indent),encoding="ascii")
     deadline=time.monotonic()+2
     while True:

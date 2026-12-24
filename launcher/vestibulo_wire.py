@@ -20,6 +20,27 @@ MESSAGE = re.compile(r"<(U3-[A-Za-z0-9_-]{1,15}-[0-9a-f]{8})>\s*\((\d{1,5})\): "
 INTERVAL = 2.25
 
 
+class NameTaken(ConnectionError):
+    pass
+
+def rejected(body):
+    import unicodedata
+    # The refusal contains a zero-terminated explanation. Never display raw server messages.
+    raw=body.decode("cp1252",errors="replace").replace("\x00"," ").casefold()
+    text=" ".join("".join(c for c in unicodedata.normalize("NFD",raw)
+                            if not unicodedata.combining(c) and c.isprintable()).split())
+    if any(p in text for p in ("banned","blocked","bloquead","banido","expuls","banne","baneado","same ip","misma ip")):
+        return ConnectionError("Kaillera denegó el acceso a este servidor. Revisá las reglas del servidor.")
+    if any(p in text for p in ("server full","server is full","servidor lleno","servidor cheio","too many users")):
+        return ConnectionError("El servidor Kaillera está lleno. Elegí otro servidor.")
+    named=any(n in text for n in ("name","nick","nombre","nome","alias","user ","usuario","apelido"))
+    if named and any(p in text for p in ("in use","already used","taken","already exists","already connected",
+            "already logged in","duplicate","ocupado","en uso","em uso","ya existe","ja existe","en uso por","ja esta sendo usado")):
+        return NameTaken("Kaillera avisó que el nombre está ocupado.")
+    if named and any(p in text for p in ("invalid","illegal","too long","demasiado largo","muito longo")):
+        return ConnectionError("Kaillera rechazó el nombre. Probá uno más corto, con letras y números.")
+    return ConnectionError("Kaillera rechazó el ingreso. Revisá el nombre y el servidor.")
+
 class Wire(RoomWire):
     def __init__(self, address, nick, emit):
         super().__init__(address,nick,"UMK3 Port",emit)
@@ -27,6 +48,9 @@ class Wire(RoomWire):
         self.fragments={}
 
     def handle(self, kind, body):
+        if kind==22:
+            if not self.ready:raise rejected(body)
+            raise ConnectionError("Kaillera cerró la conexión. Volvé a conectar.")
         if kind==23:
             reader=Reader(body)
             reader.text()
@@ -69,6 +93,7 @@ class Lobby:
         self.address=server_address(address)
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,15}",alias):
             raise ValueError("Usá un nombre de 1 a 15 letras, números, guiones o guiones bajos.")
+        self.alias=alias
         self.nick=f"U3-{alias}-{secrets.token_hex(4)}"
         self.stop=Event()
         self.events=Queue(128)
@@ -109,12 +134,26 @@ class Lobby:
         try:
             host,port=self.address.rsplit(":",1)
             endpoint=(str(ipaddress.IPv4Address(socket.gethostbyname(host))),int(port))
-            wire=Wire(endpoint,self.nick,self.emit)
-            wire.connect()
+            for attempt in range(4):
+                suffix=str(attempt) if attempt else ""
+                alias=self.alias[:15-len(suffix)]+suffix
+                if attempt:
+                    self.nick=f"U3-{alias}-{secrets.token_hex(4)}"
+                    self.emit("notice",text=f"Nombre ocupado. Probando con {alias}…")
+                    if self.stop.wait(1):return
+                wire=Wire(endpoint,self.nick,self.emit)
+                try:
+                    wire.connect()
+                    break
+                except NameTaken:
+                    wire.close()
+                    wire=None
+                    if attempt==3:raise ConnectionError("Los cuatro nombres están ocupados. Elegí otro nombre y reconectá.")
+            gap=None
             if self.stop.is_set():
                 return
             wire.sock.settimeout(.02)
-            self.emit("connected",endpoint=endpoint)
+            self.emit("connected",endpoint=endpoint,alias=alias)
             wire.chat("/msgon",False)
             send_after=time.monotonic()+INTERVAL
             last_ping=send_after
@@ -125,6 +164,11 @@ class Lobby:
                     wire.poll()
                 now=time.monotonic()
                 wire.check_server(now)
+                if wire.pending and wire.expected not in wire.pending:
+                    if not gap or gap[0]!=wire.expected:gap=(wire.expected,now)
+                    if now-gap[1]>4:
+                        raise ConnectionError("La lista dejó de actualizarse. Tocá Conectar para volver a entrar.")
+                else:gap=None
                 if wire.generation!=generation:
                     generation=wire.generation
                     players=[]
@@ -133,7 +177,7 @@ class Lobby:
                         alias=NICK.fullmatch(nick)
                         if alias and nick!=self.nick:
                             players.append((ident,nick,alias[1],row["ping"]))
-                    self.emit("players",players=players)
+                    self.emit("players",players=players,others=sum(r["name"]!=self.nick for r in wire.people.values()))
                 if not pending:
                     try:
                         peer,parts=self.commands.get_nowait()
@@ -152,7 +196,11 @@ class Lobby:
                     last_ping=now
         except (OSError,ValueError,RuntimeError) as error:
             if not self.stop.is_set():
-                self.emit("error",text=str(error))
+                text=str(error)
+                if isinstance(error,socket.gaierror):text="No se encontró el servidor. Revisá la dirección."
+                elif isinstance(error,OSError) and not isinstance(error,(TimeoutError,ConnectionError)):
+                    text="Falló la conexión con Kaillera. Revisá la red y volvé a conectar."
+                self.emit("error",text=text)
         finally:
             self.stop.set()
             if wire:

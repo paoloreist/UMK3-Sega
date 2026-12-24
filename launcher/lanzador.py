@@ -141,7 +141,9 @@ class Launcher:
         self.code=tk.StringVar()
         self.code_box=ttk.Entry(frame,textvariable=self.code,width=30)
         self.code_box.grid(row=5,column=1,sticky="ew",padx=(10,6),pady=(14,4))
-        ttk.Button(frame,text="Copiar",command=self.copy).grid(row=5,column=2,sticky="ew",pady=(14,4))
+        self.clip_button=ttk.Button(frame,text="Pegar",command=self.paste_code)
+        self.clip_button.grid(row=5,column=2,sticky="ew",pady=(14,4))
+        self.hosting=False
 
         self.host=ttk.Button(frame,text="Crear sala",command=lambda:self.start(True))
         self.join=ttk.Button(frame,text="Unirse",command=lambda:self.start(False))
@@ -309,6 +311,19 @@ class Launcher:
                 self.jobs.put(("adapters_error",revision))
         threading.Thread(target=work,daemon=True).start()
 
+    def paste_code(self):
+        if self.running:return
+        try:
+            value=self.root.clipboard_get().strip()
+            invite=net.room_code(value)
+        except (tk.TclError,ValueError,TypeError):
+            self.status.set("Copiá el código completo que empieza con UMK3- y volvé a pegarlo.")
+            return
+        self.connection.set(MODE_LABEL[invite["via"]])
+        self.changed()
+        self.code.set(value)
+        self.status.set("Código pegado. Tocá Unirse.")
+
     def copy(self):
         text=self.code.get().strip()
         if text:
@@ -317,19 +332,22 @@ class Launcher:
             self.status.set("Código copiado.")
 
     def local_game(self):
-        player=net.ROOT/"UMK3Prototype.exe"
-        if not player.is_file():
-            self.status.set("Falta el ejecutable de juego local.")
-            return
         try:
             rom=self.pick_rom()
-            if rom is None:
-                return
-            env={k:v for k,v in os.environ.items() if not k.startswith(("GENESIS_NET","GENESIS_RB","RNET_","UMK3_QA","LNG_"))}
-            env["UMK3_NATIVE_ONLY"]="1"
-            env.update(GENESIS_INTERLEAVE_IRQ="1",GENESIS_IRQ_ANY_YIELD="1")
-            subprocess.Popen([str(player),str(rom),"--no-launcher"],cwd=net.ROOT,
-                             env=env,creationflags=net.NO_WINDOW)
+            if rom is not None:
+                from FC2.local_dispatch37 import start
+                game=start(rom)
+                def check_launch():
+                    code=game.poll()
+                    if code is None:
+                        self.root.after(1000,check_launch)
+                    elif code:
+                        status=code & 0xffffffff
+                        detail={0xc000001d:"El procesador rechazó una instrucción.",
+                                0xc0000135:"Windows no encontró una biblioteca del motor.",
+                                0xc000007b:"Windows rechazó el ejecutable o una biblioteca."}
+                        self.status.set(detail.get(status,"El juego local se cerró con un error.")+f" Código 0x{status:08X}.")
+                self.root.after(600,check_launch)
         except (OSError, ValueError) as error:
             self.status.set(f"No se pudo iniciar el juego local. {error}")
 
@@ -384,6 +402,7 @@ class Launcher:
         except (ValueError,OSError) as error:
             self.status.set(str(error))
             return
+        self.hosting=host
         if host:
             self.code.set("")
         self.running=True
@@ -403,6 +422,11 @@ class Launcher:
         threading.Thread(target=work,daemon=True).start()
 
     def controls(self):
+        self.code_box.configure(state="readonly" if self.running else "normal")
+        if self.running and self.hosting:
+            self.clip_button.configure(text="Copiar",command=self.copy,state="normal" if self.code.get() else "disabled")
+        else:
+            self.clip_button.configure(text="Pegar",command=self.paste_code,state="disabled" if self.running else "normal")
         for widget in (self.local,self.host,self.join,self.fightcade_button,self.network_options):
             widget.configure(state="disabled" if self.running else "normal")
         self.connection_box.configure(state="disabled" if self.running else "readonly")
@@ -429,12 +453,14 @@ class Launcher:
                 kind, value=self.jobs.get_nowait()
                 if kind=="done":
                     self.running=False
+                    if self.hosting:self.code.set("")
                     if self.closing:
                         self.root.destroy()
                         return
                     self.controls()
                 elif kind=="code":
                     self.code.set(value)
+                    self.controls()
                     self.status.set("Compartí el código con el otro jugador.")
                 elif kind in ("status","playing"):
                     self.status.set(value)

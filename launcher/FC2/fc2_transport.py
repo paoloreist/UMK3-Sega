@@ -64,6 +64,7 @@ def connection_evidence(log_path):
     return {
         'port_busy': b"Can't bind to port" in sample,
         'udp_listen_error': b'Error listening on' in sample,
+        'peer_address_timeout': b"Timeout waiting for peer's address" in sample,
         'direct_failed': b'Puncher failed. Using ports.' in sample,
     }
 
@@ -76,7 +77,10 @@ def peer_timeout(log_path):
     if evidence['udp_listen_error']:
         return ('Fightcade registró un error al abrir la conexión UDP. '
                 'GGPO no llegó a enlazar con el rival.')
+    if evidence['peer_address_timeout']:
+        return ('Fightcade no recibió la dirección de la otra PC a tiempo y la conexión directa no alcanzó a iniciar el juego. '
+                'Revisen en ambas PC el último aviso y que las dos hayan aceptado desde el port.')
     if evidence['direct_failed']:
         return ('Fightcade pasó a puertos directos y GGPO agotó la espera del rival. '
                 'Si juegan en la misma red, ambos necesitan la versión con conexión LAN de Fightcade.')
-    return 'GGPO no pudo enlazar los dos emuladores. Volvé al canal de Fightcade y reintentá con tu rival.'
+    return 'GGPO no pudo enlazar los dos jugadores. Volvé al canal de Fightcade y reintentá con tu rival.'

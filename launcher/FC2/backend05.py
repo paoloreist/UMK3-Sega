@@ -24,19 +24,8 @@ def main():
   d=request(sys.argv[2],cfg['loopback']);app=Path(cfg['app']);rom=BASE/'games/mortal_kombat/UMK3-USA-Original.bin'
   assert hashlib.sha1(rom.read_bytes()).hexdigest()=='bf2da4a7ae7aa428b0b316581f65b280dc3ba356'
   fixture=Path(cfg['fixture'])if cfg['loopback']else None
-  owner=json.loads((app/'OWNER_ROOT.json').read_text())if(app/'OWNER_ROOT.json').exists()else{'root':str(app)}
-  from user_profiles import Store
-  from selected_checkpoint import prepare
-  profile=owner.get('profile')or Store(owner['root']).active()['id'];resume_id,preparation=(None,None) if d.get('ranked') else prepare(owner['root'],profile,'Fightcade',d['player'],rom)
-  if preparation:
-   deadline=time.monotonic()+max(45,min(1800,preparation.frames/100))
-   try:
-    while not preparation.poll()and not preparation.error and time.monotonic()<deadline:time.sleep(.02)
-    if not preparation.result:raise RuntimeError(preparation.error or'No se pudo recuperar la partida guardada.')
-    fixture=preparation.path
-   finally:preparation.close()
-  s=Session(app);s.coordinator_log=cfg.get('coordinator_log');s.gameplay_route=cfg.get('route','fightcade');s.start(d,rom,fixture=fixture,scripted=cfg['loopback'],hidden=cfg['loopback'],bindings=BASE/'config/Controles_mk.cfg',continuity_id=resume_id)
-  end=time.monotonic()+75 if cfg['loopback']else float('inf')
+  s=Session(app);s.native_lane=cfg.get('native_lane');s.coordinator_log=cfg.get('coordinator_log');s.gameplay_route=cfg.get('route','fightcade');s.start(d,rom,fixture=fixture,scripted=cfg['loopback'],hidden=cfg['loopback'],bindings=None,continuity_id=None)
+  end=time.monotonic()+390 if cfg['loopback']else float('inf')
   while s.proc and time.monotonic()<end:
    s.poll()
    if s.error:raise RuntimeError(s.error)
