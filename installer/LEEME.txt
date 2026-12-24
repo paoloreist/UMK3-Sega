@@ -1,0 +1,44 @@
+UMK3 PORT NATIVO PC    /    BETA 1
+Windows de 64 bits   ·   18 de diciembre de 2026
+
+CÓMO EMPEZAR
+Abrí el instalador y pulsá Examinar. Seleccioná tu archivo .bin original de
+UMK3 para Sega Genesis (USA), de 4 MiB. El manual viene incluido. La ROM no.
+Para consultar los controles y los modos abrí Manual.pdf o buscalo en Inicio.
+La música del asistente es opcional. Para jugar, abrí UMK3 Port Nativo PC Beta 1
+desde el escritorio o Inicio. Elegí Jugar local para entrar al juego.
+
+CHAT EN LA PARTIDA
+En todos los modos online, pulsá T para hablar con tu rival. Enter envía y
+Esc cancela. Con el chat abierto, F2 oculta o vuelve a mostrar los mensajes
+del rival. Podés escribir hasta 48 caracteres por mensaje. Los dos tienen
+que usar la edición con chat. La pelea sigue y podés usar el mando.
+Mientras escribís, las teclas de juego quedan bloqueadas. Los puntos
+indican un envío pendiente. Vos indica recepción confirmada.
+
+CONTROLES
+F10 abre la configuración. F3 muestra u oculta los FPS.
+F9 cambia Fluidez en local. Tab acelera en local.
+Configurá un dispositivo por jugador. En 2 contra 2 local podés habilitar
+el relevo para cuatro personas.
+
+JUEGO EN RED
+Instalen la misma beta ambos jugadores. Empezá con Ajustes de red en Auto.
+El lanzador ofrece conexión directa, Radmin y Kaillera por servidor o P2P.
+Radmin está integrado. No hace falta instalar ni abrir Radmin VPN aparte.
+Genszero ya viene configurada. La conexión directa requiere
+que la red permita conectar ambos equipos. En el vestíbulo de Kaillera
+podés desafiar para Free Play, 1 contra 1 o 2 contra 2 y elegir una serie FT.
+FT5 se juega hasta cinco victorias. El ganador conserva su selección.
+En un mismo equipo de dos no se puede repetir personaje.
+
+Fightcade 2 tiene ajustes propios. Usá Auto en ambos equipos. Para el port
+usá la opción de casual o ranked del cliente nativo. El acceso alternativo
+a GenZero 70 requiere su instalación aparte. Las peleas ranked cuentan para la
+clasificación de Fightcade. Consultá los resultados en Replays de tu perfil.
+
+ALCANCE DE ESTA BETA PRIVADA
+Los motores local y de red se ejecutan en modo nativo estricto. La ROM sigue
+siendo necesaria. Una ruta sin traducir puede interrumpir la partida.
+Guardá el instalador para reinstalar. Al desinstalar se conservan datos de
+usuario y la copia local de la ROM. No compartas la ROM ni tus perfiles.
