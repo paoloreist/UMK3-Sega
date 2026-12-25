@@ -14,10 +14,10 @@ def main():
     work=a.trabajo.resolve()
     out=a.salida.resolve()
     payload=work/'FC2_Kaillera_20261224/limpia/Port'
-    tool=work/'FullMonty_Beta1_2026-12-18'
+    theme=work/'chat_online_2026-12-18/publicacion/control/pulso.wav'
     compiler=work/'UMK3_Port_Nativo_PC_Beta1_2026-12-18/insumos/nsis-3.11/makensis.exe'
     m=json.loads((NSIS/'PAQUETE.json').read_bytes())
-    motors=work/'Rendimiento_1011/motores'
+    motors=work/'Instalador_privado_1012/motores'
     overrides={'UMK3Prototype.exe':motors/'UMK3Prototype.exe','red_fc/UMK3Prototype.exe':motors/'red_fc/UMK3Prototype.exe','Manual.pdf':ROOT/'docs/Manual.pdf','FC2/MANIFEST.json':NSIS/'FC2/MANIFEST.json','LEEME.txt':NSIS/'LEEME.txt'}
     lines=[]
     for k,h in m['files'].items():
@@ -31,7 +31,7 @@ def main():
         f=overrides.get(k,origin if origin.is_file() else payload/k)
         if not f.is_file() or digest(f)!=h:raise ValueError('Falta o cambió '+k)
         lines.extend(['SetOutPath "$INSTDIR'+(('\\'+str(path.parent)) if len(path.parts)>1 else '')+'"',f'File "{f}"','IfErrors failed'])
-    if not compiler.is_file() or digest(tool/'MusicaInstalador.exe')!='2800895e75d3e4f6535b79180ceeaa94fbbe55463a0263b85af3f6ceaeb54557':
+    if not compiler.is_file() or not theme.is_file() or digest(theme)!='c42b4c9912971b9680de18a5e338ce8fa2f50378ff0de57c08b11f0a64d676eb':
         raise ValueError('Verificá NSIS y el validador de la ROM.')
     print('Inventario sin ROM',len(m['files']),flush=True)
     if a.verificar:return
@@ -39,9 +39,9 @@ def main():
     out.parent.mkdir(exist_ok=True,parents=True)
     with tempfile.TemporaryDirectory(prefix='beta-umk3-') as tmp:
         p=Path(tmp)
-        for k in ['Unico.nsi','quitar-archivos.nsh','PAQUETE.json']:
+        for k in ['Unico.nsi','validar_rom.py','quitar-archivos.nsh','PAQUETE.json']:
             (p/k).write_bytes((NSIS/k).read_bytes())
-        defs=dict(VERSION='1.0.0.11',BETA=1,FILEVERSION='1.0.0.11',STAGE=payload,TOOL=tool,OUTFILE=out,MOTOR_X64=motors/'UMK3Prototype.exe')
+        defs=dict(VERSION='1.0.0.12',BETA=1,FILEVERSION='1.0.0.12',STAGE=payload,TEMA=theme,OUTFILE=out)
         (p/'config.nsh').write_text(''.join(f'!define {k} "{v}"\n' for k,v in defs.items()),encoding='utf-8-sig')
         lines+=['SetOutPath "$INSTDIR"','File "PAQUETE.json"','IfErrors failed']
         (p/'instalar-archivos.nsh').write_text('\n'.join(lines)+'\n',encoding='utf-8-sig')

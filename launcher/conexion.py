@@ -18,9 +18,11 @@ import threading
 import time
 from formato_partida import FREE_PLAY
 import ajuste_red as adaptive
+import registro_online as records
 
 ROOT = Path(__file__).resolve().parent
-RADMIN = ROOT / "radmin"
+INSTALLED = ROOT
+RADMIN = INSTALLED / "radmin"
 ROM_SHA = "bf2da4a7ae7aa428b0b316581f65b280dc3ba356"
 VERSION = "umk3-port-room-1"
 DEFAULT_NETWORK = "Genszero"
@@ -183,6 +185,8 @@ def receive_message(sock):
 def negotiate(sock, host, token, engine, udp_port):
     sock.settimeout(15)
     sent = {"protocol": VERSION, "rom": ROM_SHA, "build": engine, "udp": udp_port}
+    if records.local_name():
+        sent["display"]=records.local_name()
     if host:
         reply = receive_message(sock)
         if not isinstance(reply, dict) or not secrets.compare_digest(str(reply.get("token")).encode(), token.encode()):
@@ -190,9 +194,10 @@ def negotiate(sock, host, token, engine, udp_port):
     else:
         send_message(sock, dict(sent, token=token))
         reply = receive_message(sock)
-    if not isinstance(reply, dict) or any(reply.get(k) != value for k,value in sent.items() if k != "udp"):
+    if not isinstance(reply, dict) or any(reply.get(k) != value for k,value in sent.items() if k not in ("udp","display")):
         raise ValueError("La ROM o la compilación del rival no coincide.")
     peer_port = port(reply.get("udp"))
+    records.peer_name(reply.get("display"))
     if host:
         send_message(sock, sent)
     return peer_port
@@ -420,7 +425,7 @@ def game_env(seat, local_ip, udp, peer_ip, peer_port, token, settings, *, kaille
 
 def run_game(seat, ip, udp, peer, peer_port, token, rom, owner, notify, cancel, *, kaillera=False,rules=FREE_PLAY,champion="",route="directa",series=None):
     exe=adaptive.engine(ROOT)
-    env=game_env(seat,ip,udp,peer,peer_port,token,ROOT/"settings.ini",kaillera=kaillera,rules=rules,champion=champion)
+    env=game_env(seat,ip,udp,peer,peer_port,token,INSTALLED/"settings.ini",kaillera=kaillera,rules=rules,champion=champion)
     notify("status","Midiendo la conexión para el ajuste automático…")
     previous=series.get("delay") if series is not None and rules.target else None
     # Only a completed bout can supply the next boundary and its prior delay.
@@ -440,6 +445,7 @@ def run_game(seat, ip, udp, peer, peer_port, token, rom, owner, notify, cancel, 
     notify("playing","Medición lista. Esperando que arranquen ambos juegos…")
     path=owner/("partida-"+token[:8]+f"-p{seat+1}.log")
     path.with_suffix(".red.json").write_text(json.dumps(dict(route=route,profile=profile,format=rules.packet()),indent=2),encoding="utf8")
+    records.start(path,seat,route,rules,profile)
     with path.open("wb") as log, path.open("rb") as monitor:
         score_pattern=re.compile(rb"UMK3_FT complete=\d+,\d+ target=1 winner=([12]) team=([0-9:\-]+)")
 

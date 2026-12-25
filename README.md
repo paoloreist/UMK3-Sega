@@ -2,11 +2,11 @@
 
 [![Port de Ultimate Mortal Kombat 3 para Sega Genesis](media/Portada.png)](media/Trailer.mp4)
 
-**Sega Genesis USA · Windows x64 · Beta 1 · 1.0.0.11 · sin requisito de AVX**
+**Sega Genesis USA · Windows x64 · Beta 1 · 1.0.0.12 · sin requisito de AVX**
 
 [Ver el código fuente](CODIGO.html) · [Manual interactivo](docs/Manual.pdf) · [Tráiler](media/Trailer.mp4) · [Compilar](docs/COMPILAR.md) · [Pruebas](docs/PRUEBAS.md)
 
-La versión 1.0.0.11 reduce la carga del procesador durante la pelea, tanto en juego local como en red. La mejora también se aplica con **Fluidez (F9)**. [Cómo se probó](docs/PRUEBAS.md)
+**Historial** reúne las partidas online de esta PC. En el menú principal también encontrás las redes guardadas y un ajuste de conexión común para todos los modos. [Cómo se probó](docs/PRUEBAS.md)
 
 ## Cómo jugar
 
@@ -26,10 +26,11 @@ La ROM original no se distribuye con esta edición. El port conserva los once es
 |---|---|---|
 | Dos equipos en la misma PC | F10 y relevo local | 3–5 |
 | Kaillera por servidor o P2P | Vestíbulo Kaillera | 7–8 |
-| Radmin integrado | Vestíbulo o Conexión por código | 9 y 12 |
-| Red local o invitación | Conexión por código | 10–11 |
-| Series FT y ajustes de red | Vestíbulo Kaillera | 13 |
-| Fightcade 2 casual y ranked | Fightcade 2 | 14–15 |
+| Radmin integrado | Redes y Radmin | 9 y 12 |
+| Crear o aceptar una sala | P2P | 10–11 |
+| Series FT y ajustes de red | P2P, Kaillera y Ajustes de red | 13 |
+| Fightcade 2 casual y ranked | Fightcade 2 | 14 |
+| Ver las partidas juntas o por modo | Historial | 15 |
 | Chat durante la partida | T | 16 |
 
 <img align="right" width="300" src="media/Chat.png" alt="Chat de la beta durante una pelea">
@@ -39,6 +40,12 @@ La ROM original no se distribuye con esta edición. El port conserva los once es
 Ambos jugadores necesitan la versión con chat. Los puntos indican un envío pendiente. **Vos** confirma la recepción y **Falló** indica que necesitás reenviar el mensaje.
 
 <br clear="right">
+
+## Invitar y consultar resultados
+
+En **P2P**, elegí **Crear sala…**, P2P directo o Radmin VPN, las reglas y Fluidez. Compartí el código. El invitado lo pega y pulsa **Aceptar y jugar**. En el **Vestíbulo Kaillera**, elegí al rival y tocá **Desafiar…**. Ahí también podés jugar por servidor.
+
+En **Historial**, el filtro **Todos** cuenta cada serie una vez. Una partida iniciada en Kaillera y jugada por P2P o Radmin también aparece con esos filtros. El ping promedio se mide antes de las peleas. El historial local indica los datos que se pudieron confirmar. Para consultar el ranking oficial abrí el perfil en Fightcade.
 
 ## Dónde está el código
 

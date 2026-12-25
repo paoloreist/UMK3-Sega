@@ -23,7 +23,7 @@ VIAddVersionKey "ProductName" "UMK3 Port Nativo PC Beta 1"
 VIAddVersionKey "FileDescription" "Instalador de UMK3 Port Nativo PC Beta 1"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Ver archivos de licencias incluidos"
-Name "UMK3 Port Nativo PC Beta 1 · 1.0.0.11 · Windows x64 · Sin ROM"
+Name "UMK3 Port Nativo PC Beta 1 · 1.0.0.12 · Windows x64 · Sin ROM"
 OutFile "${OUTFILE}"
 Icon "${STAGE}\umk3.ico"
 UninstallIcon "${STAGE}\umk3.ico"
@@ -37,7 +37,6 @@ Var RegMode
 Var WantSound
 Var Playing
 Var MusicCheck
-Var Status
 Var MusicFile
 Var MusicModule
 Var SetupLock
@@ -83,7 +82,18 @@ Function .onInit
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   ClearErrors
-  File "${TOOL}\MusicaInstalador.exe"
+  SetOutPath "$PLUGINSDIR\runtime"
+  File "${STAGE}\runtime\pythonw.exe"
+  File "${STAGE}\runtime\python313.dll"
+  File "${STAGE}\runtime\python313._pth"
+  File "${STAGE}\runtime\python313.zip"
+  File "${STAGE}\runtime\vcruntime140.dll"
+  File "${STAGE}\runtime\vcruntime140_1.dll"
+  SetOutPath "$PLUGINSDIR\runtime\DLLs"
+  File "${STAGE}\runtime\DLLs\_hashlib.pyd"
+  File "${STAGE}\runtime\DLLs\libcrypto-3.dll"
+  SetOutPath "$PLUGINSDIR"
+  File "validar_rom.py"
   IfErrors helper_error
   StrCpy $Rom ""
   ${GetParameters} $1
@@ -129,13 +139,11 @@ Function AssetPage
   ${NSD_CreateButton} 76% 36u 24% 14u "Examinar..."
   Pop $0
   ${NSD_OnClick} $0 BrowseRom
-  ${NSD_CreateCheckbox} 0 66u 100% 15u "Reproducir música de mi ROM durante la instalación"
+  ${NSD_CreateCheckbox} 0 66u 100% 15u "Reproducir la música del tráiler durante la instalación"
   Pop $MusicCheck
   ${If} $WantSound == 1
     ${NSD_Check} $MusicCheck
   ${EndIf}
-  ${NSD_CreateLabel} 0 99u 100% 24u ""
-  Pop $Status
   nsDialogs::Show
 FunctionEnd
 
@@ -152,7 +160,7 @@ Function ValidateRom
   StrCpy $0 4
   ClearErrors
   ${If} $Rom != ""
-    ExecWait '"$PLUGINSDIR\MusicaInstalador.exe" validar "$Rom"' $0
+    ExecWait '"$PLUGINSDIR\runtime\pythonw.exe" -I -S -B "$PLUGINSDIR\validar_rom.py" "$Rom"' $0
   ${EndIf}
   IfErrors invalid_rom
   StrCmp $0 0 valid
@@ -172,14 +180,10 @@ Function LeaveAssetPage
   ${If} $Rom != ""
   ${AndIf} $WantSound == 1
     StrCpy $MusicFile "$PLUGINSDIR\instalacion.wav"
-    ${NSD_SetText} $Status "Preparando música desde tu ROM..."
-    Banner::show /NOUNLOAD "Preparando música desde tu ROM..."
-    SetOutPath "$PLUGINSDIR\audio"
-    File "${MOTOR_X64}"
-    File "${STAGE}\SDL2.dll"
-    ExecWait '"$PLUGINSDIR\MusicaInstalador.exe" musica "$Rom" "$PLUGINSDIR\audio\UMK3Prototype.exe" "$MusicFile"' $1
-    Banner::destroy
-    ${If} $1 == 0
+    SetOutPath "$PLUGINSDIR"
+    ClearErrors
+    File "/oname=instalacion.wav" "${TEMA}"
+    ${IfNot} ${Errors}
       System::Call 'kernel32::LoadLibraryW(w "winmm.dll") p .r2'
       StrCpy $MusicModule $2
       System::Call 'winmm::PlaySoundW(w "$MusicFile", p 0, i 0x2000B) i .r1'

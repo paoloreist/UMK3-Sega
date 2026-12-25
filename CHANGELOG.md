@@ -1,3 +1,10 @@
+# Beta 1 · 1.0.0.12
+
+- Historial en el menú principal. Incluye Todos, Fightcade, Kaillera, P2P directo y Radmin VPN, con marcadores por pelea, personajes, apodos y ping promedio cuando están disponibles.
+- En P2P y Kaillera elegís primero la conexión y después las reglas. El anfitrión comparte el código de sólo lectura. El invitado revisa y acepta.
+- Redes y Radmin y Ajustes de red se configuran desde el menú principal. La pantalla de Fightcade se concentra en jugar.
+- El instalador comprueba la ROM con SHA-256 y usa la pista del tráiler como música opcional. Actualicen las dos PC. Se mantiene el requisito de Windows x64 sin exigir AVX.
+
 # Beta 1 · 1.0.0.11
 
 - Los motores local y de red evitan comprobaciones innecesarias al ejecutar el código nativo. El dibujo de los planos de fondo se realiza por bloques.

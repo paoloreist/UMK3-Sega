@@ -15,8 +15,8 @@ def digest(path):
 
 PORT=Path(__file__).resolve().parent
 CLIENT=PORT/"FC2"
-MANIFEST="e690cd1d1e99291e153bd73794c78be7f782fc290a663c0167294016bfe73cf2"
-ENGINE="8e7273a8d0655b5fbc54149b2e40c8f087b227ae78bc638965060de6f6816037"
+MANIFEST="b16c40ba15d4e8869efe60b110c1be11c2ba7b04d978086342d185cb32ab0f31"
+ENGINE="363c105fb1916c046bf63f9668d8885b750c5806e0bdc91b654fd44c0bff40fa"
 
 DELAY_FILE=PORT/"fightcade_delay.json"
 
@@ -78,9 +78,9 @@ def start():
                             str(CLIENT/"fc2_client.py")],cwd=CLIENT,env=env,
                             creationflags=subprocess.CREATE_NO_WINDOW)
 
-def history():
+def history(client=CLIENT):
     result=[]
-    for path in (CLIENT/"fc2_data").glob("port_*.json"):
+    for path in (client/"fc2_data").glob("port_*.json"):
         try:
             data=json.loads(path.read_bytes())
             match=data['match']
@@ -101,7 +101,7 @@ def history():
             points=[]
             scores=[0,0]
             for i,b in enumerate(details["bouts"],1):
-                if (b["bout"]!=i or not b["peer_proof_agreed"] or b["sha256"] not in (ENGINE,"90082bb8fdc04e84569e6cc6c34375932825dece2649a5fdc649559054d4defa","deab7d2a0f2c3e2c8ffcbdedd66977952de7384cbcdedeb72027680934fe855b","e48085bb131cbdc45d1eadd918e6a5d36dbb923100b0bb10194729e769b01237","8ae4aae591bff4e2e97494f179b757bb60891850f64147dd68ac2c8a7590ea2b","5def2f38365e8cedf5e3fcf3624ad1229d1e208b600a36d8b7ef05e1b2112c32") or
+                if (b["bout"]!=i or not b["peer_proof_agreed"] or b["sha256"] not in (ENGINE,"8e7273a8d0655b5fbc54149b2e40c8f087b227ae78bc638965060de6f6816037","90082bb8fdc04e84569e6cc6c34375932825dece2649a5fdc649559054d4defa","deab7d2a0f2c3e2c8ffcbdedd66977952de7384cbcdedeb72027680934fe855b","e48085bb131cbdc45d1eadd918e6a5d36dbb923100b0bb10194729e769b01237","8ae4aae591bff4e2e97494f179b757bb60891850f64147dd68ac2c8a7590ea2b","5def2f38365e8cedf5e3fcf3624ad1229d1e208b600a36d8b7ef05e1b2112c32") or
                     not b["submitted"] or b["desyncs"] or max(scores)>=data["ft"] or b["win"]["winner"] not in (1,2)):
                     raise ValueError("Comprobante incompleto")
                 scores[b["win"]["winner"]-1]+=1

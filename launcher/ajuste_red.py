@@ -8,7 +8,7 @@ import secrets
 from pathlib import Path
 from politica_red import fc_profile
 
-ENGINE="8e7273a8d0655b5fbc54149b2e40c8f087b227ae78bc638965060de6f6816037"
+ENGINE="363c105fb1916c046bf63f9668d8885b750c5806e0bdc91b654fd44c0bff40fa"
 VERSION=b'UMK3-red-3'
 FRAME=struct.Struct('!4sBBHHB8s')
 MODES={'directa':'P2P','kaillera_p2p':'P2P vía Kaillera','radmin':'Radmin','kaillera':'Kaillera'}
@@ -109,7 +109,10 @@ def measure(seat,ip,udp,peer,remote,token,mode,cancel,stable=None,settings=AUTO,
                 while True:
                     nonce=secrets.token_bytes(8)
                     sent=time.monotonic()
-                    send(1,seq,nonce)
+                    # The final request also carries the mean of the six preceding
+                    # successful RTT samples. Its reply and Auto calibration are unchanged.
+                    mean=round(sum(times)/6) if seq==7 else 0
+                    send(1,seq,nonce,(mean,0,0))
                     limit=sent+(.65 if not times else max(.25,min(1.25,max(times)*.003+.04)))
                     while (msg:=receive(limit)) is not None:
                         if msg==(2,seq,nonce,(0,0,0)):break
@@ -123,6 +126,7 @@ def measure(seat,ip,udp,peer,remote,token,mode,cancel,stable=None,settings=AUTO,
             values=(times[3],times[5]-times[3],retry)
             delay,hist=options(*settings)
             p=parameters(mode,*values,stable,settings)
+            p["mean_ms"]=mean
             tag=bytes([255 if delay=="Auto" else delay,0 if hist=="Auto" else hist])+secrets.token_bytes(6)
             while True:
                 send(3,8,tag,values)
@@ -139,16 +143,19 @@ def measure(seat,ip,udp,peer,remote,token,mode,cancel,stable=None,settings=AUTO,
                         raise TimeoutError("El rival no confirmó el inicio de la partida.")
         p=None
         tag=None
+        mean=None
         while True:
             msg=receive(end)
             if msg is None:raise TimeoutError("El anfitrión no terminó de medir la conexión.")
             op,seq,nonce,values=msg
             if op==1 and seq<8 and p is None:
+                if seq==7 and 0<=values[0]<=3000:mean=values[0]
                 send(2,seq,nonce)
             elif op==3 and seq==8:
                 tag=nonce
                 received=options("Auto" if tag[0]==255 else tag[0],tag[1] or "Auto")
                 p=parameters(mode,*values,stable,received)
+                if mean is not None:p["mean_ms"]=mean
                 send(4,8,tag,seal(p))
             elif op==5 and p and nonce==tag and values==seal(p):
                 # Briefly keep accepting duplicate commits if an ACK was lost.

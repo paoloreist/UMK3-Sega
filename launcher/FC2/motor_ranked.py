@@ -38,7 +38,7 @@ import os,ipaddress,secrets,subprocess
 from serie_nativa import SerieNativa
 from fc2_ranked import Timeline
 ROOT=Path(__file__).resolve().parent
-ENGINE="8e7273a8d0655b5fbc54149b2e40c8f087b227ae78bc638965060de6f6816037"
+ENGINE="363c105fb1916c046bf63f9668d8885b750c5806e0bdc91b654fd44c0bff40fa"
 ROM="bf2da4a7ae7aa428b0b316581f65b280dc3ba356"
 SDK_QA="0be1e5d1d3843e435c40774bd861dca2fb0ac49539bc1cff85c2498a55a70a7e"
 SDK_LIVE="a7721eafb66fed1c0383b4dbc62ad61e9837acab9762586fe9fe39adbe1615a8"
@@ -168,10 +168,12 @@ def fc_calibrate(owner):
         flag=recv(1)[0]
         if flag>1:raise ValueError("Medición de reintentos inválida.")
         values=(times[3],times[5]-times[3],int(flag or retries()>base))
-        send(struct.pack('!HHB',*values))
+        mean=round(sum(times)/len(times))
+        send(struct.pack('!HHBH',*values,mean))
     else:
         send(bytes([int(retries()>base)]))
-        values=struct.unpack('!HHB',recv(5))
+        *values,mean=struct.unpack('!HHBH',recv(7))
+        if mean>3000:raise ValueError('Ping promedio inválido.')
         if sum(values[:2])>3000 or values[2]>1:raise ValueError("Medición de demora inválida.")
     profile=owner.net.adaptive.tune(fc_profile(*values),
         owner.delay if owner.index>1 and owner.adaptive else None,owner.preferences)
@@ -183,6 +185,7 @@ def fc_calibrate(owner):
     seal=bytes(profile[k] for k in ('delay','pred','bundle','preview'))
     send(seal)
     expect(seal)
+    profile["mean_ms"]=mean
     return profile
 
 

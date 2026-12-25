@@ -1,5 +1,5 @@
 UMK3 PORT NATIVO PC    /    BETA 1
-Windows de 64 bits   ·   versión 1.0.0.11
+Windows de 64 bits   ·   versión 1.0.0.12
 
 CÓMO EMPEZAR
 Seleccioná tu archivo original .bin de UMK3 para Genesis USA de 4 MiB.
@@ -24,24 +24,29 @@ En local configurá un dispositivo por jugador. En 2 contra 2 local podés habil
 el relevo para cuatro personas.
 
 JUEGO EN RED
-Instalen la misma beta ambos jugadores. Empezá con Ajustes de red en Auto.
-El lanzador ofrece conexión directa, Radmin y Kaillera por servidor o P2P.
-Radmin está integrado. No hace falta instalar ni abrir Radmin VPN aparte.
-Genszero ya viene configurada. La conexión directa requiere
-que la red permita conectar ambos equipos. En el vestíbulo de Kaillera
-podés desafiar para Free Play, 1 contra 1 o 2 contra 2 y elegir una serie FT.
-FT5 se juega hasta cinco victorias. El ganador conserva su selección.
-En un mismo equipo de dos no se puede repetir personaje.
+Actualicen las dos PC. Desde el menú principal, Ajustes de red sirve para
+todos los modos. Empezá en Auto. En Redes y Radmin elegí la red activa.
+Radmin viene integrado y Genszero es la red predeterminada.
 
-En Fightcade 2, pulsen Jugar casual o ranked y entren en el mismo canal.
-La ventana del port dice UMK3 Port Nativo. En md_umk3u, Test Game y Training
-abren el juego local nativo con tu configuración. Training no añade herramientas
-de práctica. El port no incluye un visor nativo para partidas de terceros.
-Para un desafío del port, ambos tienen que abrir esta versión desde el port.
-El acceso del parche de Fightcade y el de GenZero siguen siendo independientes.
-En Ajustes e historial se pueden ver los resultados y configurar la red.
-Empiecen con Auto en los dos equipos. Para ver los resultados oficiales,
-consulten el perfil de Fightcade.
+En P2P, tocá Crear sala y elegí P2P directo o Radmin VPN. Después elegí
+Free Play, 1 vs 1 o 2 vs 2, la serie FT y Fluidez. Compartí el código.
+El rival lo pega en P2P, revisa tu propuesta y toca Aceptar y jugar.
+
+En Vestíbulo Kaillera, conectate al mismo servidor que tu rival. Elegí a
+quién desafiar, la conexión y las reglas. También pueden jugar por servidor.
+En FT gana quien alcanza el número de victorias acordado. El ganador
+conserva su selección. Cada equipo de dos lleva dos luchadores distintos.
+
+En Fightcade 2 ambos pulsen Jugar casual o ranked. Entren en el canal
+md_umk3u con los mismos ajustes de red y desafíense desde el cliente.
+Test Game y Training abren el juego local. El parche y GenZero siguen aparte.
+
+HISTORIAL
+En el menú principal, Historial abre en Todos. Filtrá por Fightcade,
+Kaillera, P2P directo o Radmin VPN. Seleccioná una serie para ver sus peleas.
+El ping promedio se mide antes del combate. Los datos faltantes figuran con
+un guion. El registro se guarda en esta PC. Consultá la clasificación oficial
+en Fightcade.
 
 ALCANCE DE ESTA BETA
 Los motores local y de red se ejecutan en modo nativo estricto. La ROM sigue

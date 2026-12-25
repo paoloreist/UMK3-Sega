@@ -2,6 +2,14 @@
 
 [Inicio](../README.md) · [Compilación](COMPILAR.md)
 
+## Instalación y juego en la versión 1.0.0.12
+
+En Windows x64 se probaron una instalación limpia y una actualización sobre una copia de la 1.0.0.11 con controles, una partida y un perfil de prueba. Se compararon 2.529 archivos con el manifiesto. El instalador de GitHub rechazó tanto la ROM ausente como un archivo incorrecto de 4 MiB. Con la copia original arrancó el combate. La imagen de referencia coincidió y ambos procesadores registraron cero instrucciones interpretadas.
+
+En una misma PC, dos instancias jugaron un FT2 directo de 1 vs 1 y otro FT2 de 2 vs 2 con proveedor de red virtual simulado. En ambos casos se comprobó el resultado de cada pelea y la selección del ganador en la siguiente. Se verificaron el nuevo menú, las invitaciones y los filtros del historial. En Kaillera por servidor local coincidieron más de 4.000 cuadros. El servidor privado de prueba de Fightcade y ambos clientes coincidieron en el 0–2 de un FT2.
+
+Las pruebas usaron audio simulado. No se comprobaron los altavoces, el rendimiento en el Celeron, la conexión física entre dos PC ni la clasificación pública de Fightcade en esta corrida.
+
 ## Arranque local en la versión 1.0.0.11
 
 En Windows, con la beta instalada y cerrada, ejecutá desde la raíz del repositorio

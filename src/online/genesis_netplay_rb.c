@@ -37,6 +37,7 @@
 #include "rb_state.h"
 #include "sim_step.h"
 #include "match_score.h"
+#include "history_online.h"
 #include "fightcade_trace.h"
 
 #define RB_MAX_SLOTS   RNET_RB_MAX_SLOTS
@@ -182,6 +183,7 @@ static uint32_t s_tl_every = (uint32_t)-1, s_tl_printed;
 static void timeline_record(uint32_t tick)
 {
     umk3_match_sample(tick);
+    history_sample(tick);
     umk3_fc2_sample(tick);
     if (s_tl_every == (uint32_t)-1) {
         const char *e = getenv("GENESIS_NET_TIMELINE_EVERY");
@@ -390,6 +392,7 @@ int genesis_netplay_rb_start(void)
 
     genesis_netplay_rb_shutdown();
     umk3_match_reset();
+    history_reset();
     umk3_ft_reset_picks();
     umk3_fc2_reset();
     {
@@ -520,6 +523,7 @@ void genesis_netplay_rb_finish_frame(void)
     rnet_rb_driver_finish_frame(g_rb.drv);
     timeline_flush();
     umk3_fc2_confirm(rnet_rb_driver_confirmed_through(g_rb.drv));
+    history_confirm(rnet_rb_driver_confirmed_through(g_rb.drv));
     extern int umk3_ft_both_ready(RNetRbDriver *, uint32_t);
     if (umk3_match_confirm(rnet_rb_driver_confirmed_through(g_rb.drv)) &&
         umk3_ft_both_ready(g_rb.drv,umk3_ft.handoff))
@@ -549,6 +553,7 @@ void genesis_netplay_rb_print_summary(void)
     /* A peer may initiate the coordinated stop before this seat gets
      * another finish_frame. Consume only its own confirmed scene samples. */
     (void)umk3_match_confirm(final_confirmed);
+    history_confirm(final_confirmed);
     if (umk3_fc2_file) {
         const uint32_t first_pending=umk3_fc2_next;
         umk3_fc2_confirm(final_confirmed);

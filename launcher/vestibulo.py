@@ -5,17 +5,16 @@ import secrets
 from threading import Event, Thread
 import time
 import tkinter as tk
-from tkinter import simpledialog, ttk
+from tkinter import ttk
 
 import conexion as net
 from formato_partida import MatchFormat
+from desafio import MatchDialog, describe
 from kaillera_servers import ServerList
 from vestibulo_wire import Lobby, NICK
 
 
-MODES={"kaillera_p2p":"P2P directo", "radmin":"Radmin", "kaillera":"Kaillera por servidor"}
-MODE_ID={label:key for key,label in MODES.items()}
-FORMATS=("Free Play","1 vs 1","2 vs 2","FT")
+MODES={"kaillera_p2p":"P2P directo", "radmin":"Radmin VPN", "kaillera":"Kaillera por servidor"}
 
 
 @dataclass
@@ -30,7 +29,11 @@ class Challenge:
 
 
 class Vestibulo:
-    def __init__(self, parent, rom, owner, previous_server, networks, remember_server):
+    def __init__(self, parent, rom, owner, previous_server, active_network, remember_server, *,
+                 initial_route="kaillera_p2p", remember_route=None):
+        self.network=active_network
+        self.preferred_route=initial_route if initial_route in MODES else "kaillera_p2p"
+        self.remember_route=remember_route
         self.rom,self.owner,self.remember_server=rom,owner,remember_server
         self.link=None
         self.endpoint=None
@@ -87,42 +90,13 @@ class Vestibulo:
         self.table.grid(row=3,column=0,columnspan=3,sticky="nsew")
         self.table.bind("<<TreeviewSelect>>",lambda _:self.render())
 
-        self.mode=tk.StringVar(value=MODES["kaillera_p2p"])
-        self.mode_picker=ttk.Combobox(panel,textvariable=self.mode,values=tuple(MODES.values()),state="readonly")
-        self.mode_picker.grid(row=4,column=0,columnspan=2,sticky="ew",padx=(0,10),pady=(12,0))
-        self.mode_picker.bind("<<ComboboxSelected>>",lambda _:self.render())
-        self.challenge_button=ttk.Button(panel,text="Desafiar",command=self.challenge)
-        self.challenge_button.grid(row=4,column=2,sticky="ew",pady=(12,0))
-        self.network=tk.StringVar(value=net.DEFAULT_NETWORK)
-        self.network_picker=ttk.Combobox(panel,textvariable=self.network,values=networks,state="readonly")
-        self.network_picker.grid(row=5,column=0,columnspan=2,sticky="ew",pady=(7,0))
-        self.network_label=ttk.Label(panel,text="Red Radmin")
-        self.network_label.grid(row=5,column=2,sticky="w",padx=(8,0),pady=(7,0))
-
-        rules_panel=ttk.Frame(panel)
-        rules_panel.grid(row=6,column=0,columnspan=3,sticky="ew",pady=(10,0))
-        ttk.Label(rules_panel,text="Formato").grid(row=0,column=0,sticky="w",padx=(0,7))
-        self.format=tk.StringVar(value=FORMATS[0])
-        self.format_picker=ttk.Combobox(rules_panel,textvariable=self.format,values=FORMATS,
-                                        state="readonly",width=13)
-        self.format_picker.grid(row=0,column=1,sticky="w")
-        self.format_picker.bind("<<ComboboxSelected>>",lambda _:self.render())
-        self.series_teams=tk.StringVar(value=FORMATS[1])
-        self.teams_picker=ttk.Combobox(rules_panel,textvariable=self.series_teams,values=FORMATS[1:3],
-                                       state="readonly",width=8)
-        self.teams_picker.grid(row=0,column=2,sticky="w",padx=(8,0))
-        self.target=tk.StringVar(value="5")
-        self.target_label=ttk.Label(rules_panel,text="Victorias")
-        self.target_label.grid(row=0,column=3,sticky="w",padx=(8,5))
-        self.target_picker=ttk.Spinbox(rules_panel,from_=1,to=100,textvariable=self.target,width=4)
-        self.target_picker.grid(row=0,column=4,sticky="w")
-        self.fluidez=tk.BooleanVar(value=True)
-        self.fluidez_button=ttk.Checkbutton(rules_panel,text="Fluidez (F9)",variable=self.fluidez)
-        self.fluidez_button.grid(row=1,column=0,columnspan=2,sticky="w",pady=(6,0))
-        from ajuste_ui import NetworkButton
-        self.network_options=NetworkButton(rules_panel,self.owner)
-        self.network_options.grid(row=1,column=2,columnspan=3,sticky="e",pady=(6,0))
-
+        self.dialog=None
+        self.challenge_button=ttk.Button(panel,text="Desafiar…",command=self.configure_challenge)
+        self.challenge_button.grid(row=5,column=2,sticky="ew",pady=(10,0))
+        self.table.bind("<Return>",lambda _:self.configure_challenge())
+        self.table.bind("<Double-1>",self.double_click)
+        self.network_label=ttk.Label(panel,wraplength=340,style="Help.TLabel")
+        self.network_label.grid(row=5,column=0,columnspan=2,sticky="w",padx=(0,6),pady=(10,0))
         self.status=tk.StringVar(value="Conectate para ver a los jugadores del port.")
         ttk.Label(panel,textvariable=self.status,wraplength=480).grid(row=7,column=0,columnspan=3,sticky="w",pady=(10,0))
         controls=ttk.Frame(panel)
@@ -137,6 +111,8 @@ class Vestibulo:
         self.again_button.grid(row=0,column=3,padx=(6,0))
         self.finish_button=ttk.Button(controls,text="Cerrar sesión",command=self.end_series)
         self.finish_button.grid(row=0,column=4,padx=(6,0))
+        self.back=ttk.Button(controls,text="Volver al menú",command=self.close)
+        self.back.grid(row=0,column=5,padx=(8,0))
         self.render()
         self.win.after(70,self.tick)
 
@@ -161,9 +137,50 @@ class Vestibulo:
         self.status.set("Conectando al vestíbulo…")
         self.render()
 
+    def double_click(self,event):
+        key=self.table.identify_row(event.y)
+        if key and key in self.players:
+            self.table.selection_set(key)
+            self.configure_challenge()
+
+    def dismiss_dialog(self):
+        if self.dialog and self.dialog.win.winfo_exists():
+            self.dialog.close()
+
+    def configure_challenge(self):
+        if self.current or self.worker or self.closing or not self.endpoint:
+            return
+        if self.dialog and self.dialog.win.winfo_exists():
+            self.dialog.win.lift()
+            return
+        selected=self.table.selection()
+        player=self.players.get(selected[0]) if selected else None
+        if player is None:
+            return
+        def submit(route,rules):
+            if not self.endpoint or self.current or self.closing or self.players.get(selected[0])!=player:
+                if not self.current:
+                    self.status.set("El rival ya no está disponible. Elegí otro jugador.")
+                return False
+            if route=="radmin" and self.network not in net.saved_network_names(self.owner):
+                raise ValueError("Volvé al menú y elegí una red en Redes y Radmin.")
+            self.challenge(player=player,mode=route,rules=rules)
+            if not self.current:
+                return False
+            self.preferred_route=route
+            if self.remember_route:
+                try:
+                    self.remember_route(route)
+                except OSError:
+                    pass
+            return True
+        self.dialog=MatchDialog(self.win,self.owner,MODES,self.preferred_route,self.network,
+                                submit,opponent=player[2])
+
     def render(self):
         online=self.endpoint is not None
         active=self.current is not None
+        self.back.configure(state="disabled" if active or self.worker else "normal")
         selectable=online and not active and not self.closing
         self.connect_button.configure(text="Desconectar" if self.link else "Conectar",
                                       state="disabled" if active else "normal")
@@ -171,17 +188,10 @@ class Vestibulo:
         for entry in (self.alias_entry,self.server_entry):
             entry.configure(state="disabled" if self.link else "normal")
         self.challenge_button.configure(state="normal" if selectable and self.table.selection() else "disabled")
-        self.mode_picker.configure(state="readonly" if not active else "disabled")
-        self.format_picker.configure(state="readonly" if not active else "disabled")
-        self.teams_picker.configure(state="readonly" if not active else "disabled")
-        self.target_picker.configure(state="normal" if not active else "disabled")
-        self.fluidez_button.configure(state="disabled" if active else "normal")
-        for item in (self.teams_picker,self.target_label,self.target_picker):
-            item.grid() if self.format.get()==FORMATS[3] else item.grid_remove()
-        self.network_picker.configure(state="readonly" if not active else "disabled")
-        vpn=self.mode.get()==MODES["radmin"]
-        for item in (self.network_picker,self.network_label):
-            item.grid() if vpn else item.grid_remove()
+        if active:
+            self.network_label.configure(text=describe(MODES[self.current.mode],self.current.network,self.current.rules))
+        else:
+            self.network_label.configure(text="Elegí la conexión y las reglas al desafiar.")
         phase=self.current.phase if active else None
         self.accept_button.grid() if phase=="incoming" else self.accept_button.grid_remove()
         self.reject_button.grid() if phase=="incoming" else self.reject_button.grid_remove()
@@ -211,27 +221,16 @@ class Vestibulo:
             raise ConnectionError("El vestíbulo está desconectado.")
         self.link.send(row.peer,row.ident,action,data)
 
-    def match_format(self):
-        if self.format.get()==FORMATS[3]:
-            target=self.target.get().strip()
-            if not target.isascii() or not target.isdecimal() or not 1<=len(target)<=3 or not 1<=int(target)<=100:
-                raise ValueError("Ingresá un FT de 1 a 100 victorias.")
-            return MatchFormat(FORMATS.index(self.series_teams.get()),int(target),self.fluidez.get())
-        return MatchFormat(FORMATS.index(self.format.get()),fluidez=self.fluidez.get())
-
-    def challenge(self, previous=None):
-        selection=list(self.table.selection())
+    def challenge(self, previous=None, *,player=None,mode=None,rules=None):
         if previous:
-            selection=[key for key,player in self.players.items() if player[:2]==previous.peer]
-        if self.current or not self.endpoint or not selection:
+            player=next((p for p in self.players.values() if p[:2]==previous.peer),None)
+            mode,rules=previous.mode,previous.rules
+        if self.current or not self.endpoint or not player or mode not in MODES or not rules:
             return
-        player=self.players.get(selection[0])
-        if not player:
-            return
-        mode=previous.mode if previous else MODE_ID[self.mode.get()]
-        network=previous.network if previous else self.network.get() if mode=="radmin" else ""
+        network=previous.network if previous else self.network if mode=="radmin" else ""
         try:
-            rules=previous.rules if previous else self.match_format()
+            if mode=="radmin" and network not in net.saved_network_names(self.owner):
+                raise ValueError("Salí del vestíbulo y elegí una red en Redes y Radmin.")
             row=Challenge(player[:2],secrets.token_hex(12),mode,network,"outgoing",time.monotonic()+45,rules)
             self.send(row,"O",{"m":mode,"n":network,"f":rules.packet()})
         except (OSError,ValueError,RuntimeError) as error:
@@ -240,8 +239,7 @@ class Vestibulo:
         self.current=row
         self.previous_series=None
         self.series_wins=[0,0]
-        fluidez="activada" if rules.fluidez else "desactivada"
-        self.status.set(f"Esperando a {player[2]} · {rules.label} · {MODES[mode]} · Fluidez {fluidez}.")
+        self.status.set(f"Esperando la respuesta de {player[2]}…")
         self.render()
 
     def accept(self):
@@ -249,12 +247,9 @@ class Vestibulo:
         if not row or row.phase!="incoming":
             return
         try:
-            if row.mode=="radmin" and row.network not in net.saved_network_names(self.owner):
-                password=simpledialog.askstring("Radmin",f"Clave de la red {row.network}",
-                                                show="*",parent=self.win)
-                if password is None:
-                    return
-                net.save_network(self.owner,row.network,password)
+            if row.mode=="radmin" and (row.network!=self.network or
+                                        row.network not in net.saved_network_names(self.owner)):
+                raise ValueError(f"Salí del vestíbulo y elegí «{row.network}» en Redes y Radmin para aceptar este desafío.")
             self.send(row,"A",{})
         except (OSError,ValueError,RuntimeError) as error:
             self.status.set(str(error))
@@ -302,11 +297,10 @@ class Vestibulo:
                 return
             rules=MatchFormat.from_packet(data.get("f",[0,0]))
             row=Challenge(peer,ident,mode,network,"incoming",time.monotonic()+45,rules)
+            self.dismiss_dialog()
             self.current=row
             alias=NICK.fullmatch(peer[1])[1]
-            label=MODES[mode]+(f" · {network}" if network else "")
-            fluidez="activada" if rules.fluidez else "desactivada"
-            self.status.set(f"{alias} te desafía · {rules.label} · {label} · Fluidez {fluidez}")
+            self.status.set(f"{alias} te desafía.")
             self.render()
             return
         if not row or (peer,ident)!=(row.peer,row.ident):
@@ -346,6 +340,12 @@ class Vestibulo:
         row=self.current
         self.host=host
         if not restart:
+            self.history_key=secrets.token_hex(16)
+            self.history_alias=self.alias.get()
+            self.history_peer=next((v[2] for v in self.players.values() if v[:2]==row.peer),"")
+            if not self.history_peer:
+                alias=NICK.fullmatch(row.peer[1])
+                self.history_peer=alias[1] if alias else ""
             self.red_serie={}
             self.result=None
             self.series_wins=[0,0]
@@ -362,6 +362,7 @@ class Vestibulo:
         self.render()
 
         def launch():
+            net.records.begin("kaillera",self.history_alias,self.history_peer,self.history_key)
             def notify(kind,value):
                 if kind in ("playing","code","bout_complete") or (kind=="status" and row.mode=="radmin"):
                     self.events.put((kind,value))
@@ -369,6 +370,7 @@ class Vestibulo:
                 net.play(host,row.mode,None,invite,self.rom,self.owner,notify,cancel,
                          network_name=row.network or net.DEFAULT_NETWORK,kaillera_server=f"{ip}:{port}",
                          rules=row.rules,champion=self.champion,series=red_serie)
+                net.records.update(finished=not cancel.is_set())
             except (OSError,ValueError,RuntimeError) as error:
                 self.events.put(("done","Conexión cancelada." if cancel.is_set() else str(error)))
             else:
@@ -472,6 +474,7 @@ class Vestibulo:
             self.connection_error=True
             self.status.set(event["text"])
         elif kind=="closed":
+            self.dismiss_dialog()
             self.link=None
             self.endpoint=None
             self.render_players([])
@@ -508,6 +511,7 @@ class Vestibulo:
         self.win.after(70,self.tick)
 
     def close(self):
+        self.dismiss_dialog()
         self.closing=True
         if self.server_list and self.server_list.win.winfo_exists():
             self.server_list.close()

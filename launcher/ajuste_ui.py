@@ -1,4 +1,4 @@
-"""Ajustes de salas del port. Fightcade conserva sus propios valores."""
+"""Preferencias compartidas del lanzador para la próxima partida."""
 import tkinter as tk
 from tkinter import ttk
 import ajuste_red as red
@@ -8,9 +8,10 @@ def value(widget):
     return v if v=="Auto" else int(v)
 
 class NetworkButton(ttk.Button):
-    def __init__(self,parent,owner):
+    def __init__(self,parent,owner,*,enabled=lambda:True):
         super().__init__(parent,command=self.open)
         self.owner=owner
+        self.enabled=enabled
         self.refresh()
         parent.winfo_toplevel().bind('<<RedActualizada>>',lambda _:self.refresh(),add='+')
 
@@ -18,7 +19,15 @@ class NetworkButton(ttk.Button):
         d,h=red.load(self.owner)
         self.configure(text='Ajustes de red · Auto' if (d,h)==red.AUTO else f'Red · Delay {d} · Paquete {h}')
 
+    def current(self):
+        return red.load(self.owner)
+
     def open(self):
+        if not self.enabled() or self.instate(["disabled"]):
+            return
+        if getattr(self,"dialog",None) and self.dialog.winfo_exists():
+            self.dialog.lift()
+            return
         parent=self.winfo_toplevel()
         w=self.dialog=tk.Toplevel(parent)
         w.withdraw()
@@ -27,8 +36,8 @@ class NetworkButton(ttk.Button):
         w.resizable(False,False)
         frame=ttk.Frame(w,padding=18)
         frame.grid()
-        ttk.Label(frame,text='P2P, Radmin y Kaillera',font=('Segoe UI',13,'bold')).grid(row=0,column=0,columnspan=3,sticky='w')
-        ttk.Label(frame,text='El anfitrión elige los ajustes de la próxima partida.\nPara Fightcade, usá los controles de su panel.').grid(row=1,column=0,columnspan=3,sticky='w',pady=(4,12))
+        ttk.Label(frame,text='Ajustes de red',font=('Segoe UI',13,'bold')).grid(row=0,column=0,columnspan=3,sticky='w')
+        ttk.Label(frame,text='P2P, Kaillera y Fightcade usan estos ajustes.\nEn Fightcade, los dos jugadores deben elegir los mismos valores.').grid(row=1,column=0,columnspan=3,sticky='w',pady=(4,12))
         d,h=red.load(self.owner)
         def field(i,label,opts,initial):
             ttk.Label(frame,text=label).grid(row=i,column=0,columnspan=2,sticky='w',pady=6)
@@ -45,6 +54,9 @@ class NetworkButton(ttk.Button):
             self.delay.current(0)
             self.history.current(0)
         def save():
+            if not self.enabled():
+                self.note.set("Volvé al menú para guardar los ajustes.")
+                return
             try:red.save(self.owner,value(self.delay),value(self.history))
             except (OSError,ValueError) as e:
                 self.note.set(str(e))
