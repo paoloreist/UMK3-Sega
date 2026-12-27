@@ -1,5 +1,5 @@
 UMK3 PORT NATIVO PC    /    BETA 1
-Windows de 64 bits   ·   versión 1.0.0.12
+Windows de 64 bits   ·   versión 1.0.0.13
 
 CÓMO EMPEZAR
 Seleccioná tu archivo original .bin de UMK3 para Genesis USA de 4 MiB.

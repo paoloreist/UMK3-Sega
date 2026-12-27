@@ -365,6 +365,8 @@ void gbus_write16(GenesisBus *b, uint32_t a, uint16_t v)
     if (a >= 0xC00010u && a < 0xC00018u) { CHIP_PC_68K(); audio_event_push(STAMP_68K(), AUDIO_PORT_PSG, (uint8_t)v); return; } /* PSG */
     if (a >= 0xA00000u && a < 0xA10000u) {                          /* Z80/FM   */
         if ((a & 0xFFFFu) < 0x2000u) { unsigned off = a & 0x1FFFu;
+            /* Running Z80 owns its RAM until the 68000 requests its bus. */
+            if (b->z80_reset_off && !b->z80_busreq) return;
             snd_trace_68k_write((uint16_t)off, b->z80_ram[off], (uint8_t)(v >> 8),
                                 b->z80_busreq, b->z80_reset_off);  /* [SND-TRACE] */
             umk3_z80_profile_write(off,b->z80_ram[off],(uint8_t)(v>>8),0);
@@ -416,6 +418,8 @@ void gbus_write8(GenesisBus *b, uint32_t a, uint8_t v)
     if (a >= 0xFF0000u) { g_ram[a & 0xFFFFu] = v; return; }
     if (a >= 0xA00000u && a < 0xA10000u) {
         if ((a & 0xFFFFu) < 0x2000u) { unsigned off = a & 0x1FFFu;
+            /* Running Z80 owns its RAM until the 68000 requests its bus. */
+            if (b->z80_reset_off && !b->z80_busreq) return;
             snd_trace_68k_write((uint16_t)off, b->z80_ram[off], v,
                                 b->z80_busreq, b->z80_reset_off);  /* [SND-TRACE] */
             umk3_z80_profile_write(off,b->z80_ram[off],v,0);

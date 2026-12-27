@@ -2,7 +2,7 @@
 
 [![Port de Ultimate Mortal Kombat 3 para Sega Genesis](media/Portada.png)](media/Trailer.mp4)
 
-**Sega Genesis USA · Windows x64 · Beta 1 · 1.0.0.12 · sin requisito de AVX**
+**Sega Genesis USA · Windows x64 · Beta 1 · 1.0.0.13 · sin requisito de AVX**
 
 [Ver el código fuente](CODIGO.html) · [Manual interactivo](docs/Manual.pdf) · [Tráiler](media/Trailer.mp4) · [Compilar](docs/COMPILAR.md) · [Pruebas](docs/PRUEBAS.md)
 

@@ -288,7 +288,7 @@ class Launcher:
         self.closing=False
         self.lobby=None
         self.fightcade_exe=None
-        root.title("UMK3 Port Nativo PC  ·  Beta 1.0.0.12")
+        root.title("UMK3 Port Nativo PC  ·  Beta 1.0.0.13")
         root.iconbitmap(default=str(net.ROOT/"umk3.ico"))
         root.resizable(False,False)
         root.protocol("WM_DELETE_WINDOW",self.close)

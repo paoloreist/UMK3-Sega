@@ -1,3 +1,7 @@
+# Beta 1 · 1.0.0.13
+
+- Corregido el cierre durante la demostración suprema del décimo premio del torneo. Los motores local y de red respetan el acceso a la RAM del Z80. Actualicen los dos equipos antes de jugar.
+
 # Beta 1 · 1.0.0.12
 
 - Historial en el menú principal. Incluye Todos, Fightcade, Kaillera, P2P directo y Radmin VPN, con marcadores por pelea, personajes, apodos y ping promedio cuando están disponibles.

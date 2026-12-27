@@ -61,3 +61,7 @@ python -B tests\chat_local.py 'D:\Juegos\mi-copia-usa.bin' --app $port
 Se usan dos procesos ocultos que sólo se comunican por 127.0.0.1 con audio simulado. Para las pruebas unitarias de teclado y transporte usá el destino test de [build.py](../tools/build.py).
 
 El ensayo local no verifica una partida por Internet, una sesión pública de Radmin ni una pelea ranked real. No se usaron cuentas de jugadores ni se publicaron resultados.
+
+## Regresión del torneo en 1.0.0.13
+
+Se reprodujo la demostración suprema del décimo premio durante 54.354 cuadros con el motor local. El recorrido terminó sin cierre, con 68000 y Z80 nativos, sin instrucciones interpretadas ni fallos de guarda.
