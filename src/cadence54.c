@@ -8,7 +8,12 @@ typedef struct {uint32_t frame,sim,interval,submit,drain,pc,p1pc,p2pc,divisor;ui
 static Row54 rows[CAP54];static uint32_t used,submit,drain,lastsubmit,lastdrain;
 int umk3_cadence54_enabled;
 unsigned umk3_cadence55_main_divisor=1;
+static uint16_t check_words[CAP54][43];
 static void dump54(void){
+ if(getenv("LNG_TEST_HIDDEN")){
+  FILE *w=fopen("verificacion.bin","wb");
+  if(w){fwrite(check_words,sizeof(check_words[0]),used,w);fclose(w);}
+ }
  const char *path=getenv("UMK3_CADENCE54_FILE");if(!path||!*path)path="cadence54.csv";
  FILE *f=fopen(path,"wb");if(!f)return;
  fputs("host_frame,simulation_us,present_interval_us,submit_mailbox_instructions,clear_mailbox_instructions,PC,stage_or_screen014C,A018,tick9F70,p1PC,p2PC,p1action,p2action,p1x,p2x,p1y,p2y,hp1,hp2,main_cpu_divisor\n",f);
@@ -37,6 +42,9 @@ void umk3_cadence54_frame(uint32_t frame,uint32_t simulation_us,uint32_t interva
   uint32_t p1=L54(0xf220),p2=L54(0xf392),o1=L54(0xf218),o2=L54(0xf38a);
   r->tick=W54(0x9f70);r->p1pc=L54(p1+0x1c);r->p2pc=L54(p2+0x1c);r->p1action=W54(p1+0x3e);r->p2action=W54(p2+0x3e);
   r->p1x=W54(o1+0x10);r->p2x=W54(o2+0x10);r->p1y=W54(o1+0x14);r->p2y=W54(o2+0x14);r->hp1=W54(0xf228);r->hp2=W54(0xf39a);
+  /* Same sample as the cadence record, direct WRAM only. */
+  static const uint16_t offsets[43]={0x14c,0x14e,0x9f70,0x9f8a,0xa018,0x132,0x146,0xf228,0xf39a,0xc512,0xc55e,0xc4e4,0xc530,0xc4e8,0xc534,0xc50c,0xc558,0x126,0x128,0xc4e6,0xc532,0xc4ea,0xc536,0xc502,0xc54e,0xc504,0xc550,0xa142,0xa1fc,0xa01c,0xa052,0xa144,0xa1fe,0xf21a,0xf38c,0xf222,0xf394,0xc514,0xc560,0xc50a,0xc556,0xc50e,0xc55a};
+  for(unsigned j=0;j<43;j++)check_words[used-1][j]=W54(offsets[j]);
   #undef W54
   #undef L54
  }

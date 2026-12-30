@@ -19,7 +19,7 @@ def run(*args):
     cmd=[str(x) for x in args]
     if cmd[1:2] in (["cc"], ["c++"]):
         cmd[2:2]=["-target","x86_64-windows-gnu","-mcpu=baseline"]
-    subprocess.run(cmd, check=True, cwd=ROOT)
+    subprocess.run(cmd, check=True, cwd=ROOT, creationflags=subprocess.CREATE_NO_WINDOW)
 
 
 def main():
@@ -28,8 +28,10 @@ def main():
     cli.add_argument("--zig", default="zig", help="Zig 0.13.0 para Windows x64")
     cli.add_argument("--sdl", type=Path, required=True, help="SDL2-devel 2.28.5 (VC)")
     cli.add_argument("--out", type=Path, default=ROOT / "build")
+    cli.add_argument("--icono",type=Path,help="Recurso de Windows .res ya compilado")
     cli.add_argument("-j", type=int, default=3)
     args = cli.parse_args()
+    icono = [args.icono.resolve()] if args.icono else []
     zig = shutil.which(args.zig)
     if not zig or os.name != "nt":
         cli.error("Se necesita Windows x64 y Zig 0.13.0.")
@@ -89,7 +91,7 @@ def main():
         run(zig, "cc", "-O3", "-s", "-DNDEBUG", "-std=gnu11", "-D_CRT_SECURE_NO_WARNINGS",
             *includes, "src/controls_standalone.c",
             *[o for name,o in objects.items() if name.endswith(("/app_config.c","/gamepad.c","/local_relay.c","/local/input_map.c"))],
-            lib / "SDL2.lib", *["-l" + x for x in SYSTEM], "-mwindows", "-o", out / "UMK3Controls.exe")
+            *icono, lib / "SDL2.lib", *["-l" + x for x in SYSTEM], "-mwindows", "-o", out / "UMK3Controls.exe")
     for mode in modes:
         folder = out / mode
         folder.mkdir(exist_ok=True)
@@ -97,7 +99,7 @@ def main():
         rsp = out / (mode + ".rsp")
         rsp.write_text("".join(f'"{objects[p].as_posix()}"\n' for p in common + PLAN[mode]),
                        encoding="utf-8")
-        run(zig, "c++", "-O3", "-s", "-DNDEBUG", "@" + str(rsp), lib / "SDL2.lib",
+        run(zig, "c++", "-O3", "-s", "-DNDEBUG", "@" + str(rsp), *icono, lib / "SDL2.lib",
             lib / "SDL2main.lib", *["-l" + x for x in SYSTEM], "-o", exe,
             "-Wl,--major-image-version,0,--minor-image-version,0")
         shutil.copyfile(lib / "SDL2.dll", folder / "SDL2.dll")

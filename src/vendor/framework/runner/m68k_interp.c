@@ -1269,7 +1269,8 @@ static void panic48_decode(M68KInstr *ins,uint32_t raw){
  }
 }
 M68kiStatus m68k_interp_step(void) {
-    uint32_t fullpc=umk3_panic48_prepare(g_cpu.PC);
+    {extern void bp_fetch(void);bp_fetch();}
+        uint32_t fullpc=umk3_panic48_prepare(g_cpu.PC);
         uint32_t pc=fullpc&0xffffffu;
         g_cpu.PC=fullpc;
     if (pc >= 0xff0000u) umk3_ram46_observe(pc);
@@ -1423,6 +1424,7 @@ M68kiStatus m68k_interp_run_framed(uint32_t entry_pc, uint32_t *out_exit_pc) {
 
     int depth = 0;
     for (;;) {
+        {extern void bp_fetch(void);bp_fetch();}
         uint32_t fullpc=umk3_panic48_prepare(g_cpu.PC);
         uint32_t pc=fullpc&0xffffffu;
         g_cpu.PC=fullpc;
@@ -1433,6 +1435,12 @@ M68kiStatus m68k_interp_run_framed(uint32_t entry_pc, uint32_t *out_exit_pc) {
         int unwind65=(pc==0x156a0u||pc==0x156a4u||pc==0x15b0au||pc==0x15b0eu)&&umk3_stack65_discarded_frame(pc,depth);
         int native_kind=umk3_control_at(pc);
         if(native_kind==3 && depth==0){
+            /* The native caller consumes the returned SP slot. Here the
+             * suppressed RTS still occupies a 68000 instruction interval. */
+            extern void br_boot_step(unsigned);
+            br_boot_step(pc);
+            g_cycle_accumulator+=16u;
+            g_audio_cycle_counter+=16u;
             if(out_exit_pc)*out_exit_pc=m68k_read32(g_cpu.A[7])&0xffffffu;
             return M68KI_OK; /* Native capsule return is peeked, not popped. */
         }
@@ -1524,6 +1532,7 @@ M68kiStatus m68k_interp_run_handler(uint32_t entry_pc) {
     int depth = 0;
     const uint32_t entry_sp = g_cpu.A[7]; /* RTS tail trampolines are not calls. */
     for (;;) {
+        {extern void bp_fetch(void);bp_fetch();}
         uint32_t fullpc=umk3_panic48_prepare(g_cpu.PC);
         uint32_t pc=fullpc&0xffffffu;
         g_cpu.PC=fullpc;
@@ -1626,6 +1635,7 @@ M68kiStatus m68k_interp_run_ram_handler(uint32_t entry_pc, uint32_t *out_exit_pc
 
     int depth = 0, exception_depth=0;
     for (;;) {
+        {extern void bp_fetch(void);bp_fetch();}
         uint32_t fullpc=umk3_panic48_prepare(g_cpu.PC);
         uint32_t pc=fullpc&0xffffffu;
         g_cpu.PC=fullpc;

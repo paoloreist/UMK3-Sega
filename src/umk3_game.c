@@ -368,6 +368,17 @@ static void entry(void){umk3_timing55_fixture();fault50_entry();if(getenv("UMK3_
  * This is an explicit temporary fallback, not a native IRQ coverage claim. */
 static void irq(uint32_t pc){
  M68kiStatus status=m68k_interp_run_handler(pc);
+ /* The wrapper restores the host register image. The terminating RTE was
+    inspected but not executed, so debit its time without popping twice. */
+ uint32_t ip=g_cpu.PC&0xffffffu;
+ if(status==M68KI_OK && ip<0x3fffffu && g_rom[ip]==0x4e && g_rom[ip+1]==0x73) {
+  extern uint32_t refresh_due;
+  if(g_audio_cycle_counter>=refresh_due){
+   refresh_due=g_audio_cycle_counter+128u;
+   g_audio_cycle_counter+=2u;g_cycle_accumulator+=2u;
+  }
+  g_audio_cycle_counter+=20u;g_cycle_accumulator+=20u;
+ }
  if(status!=M68KI_OK){fprintf(stderr,"UMK3 IRQ interpreter halted status=%d pc=%06x opcode=%04x vector=%06x irq6=%08x irq4=%08x SP=%08x A6=%08x D7=%08x RAM_FF9F34=%08x\n",status,g_m68ki_bad_pc,g_m68ki_bad_op,pc,m68k_read32(0xff01e2),m68k_read32(0xff01e6),g_cpu.A[7],g_cpu.A[6],g_cpu.D[7],m68k_read32(0xff9f34));umk3_trace_dump();FILE *dump=fopen("irq_failure.ram","wb");if(dump){fwrite(g_ram,1,sizeof(g_ram),dump);fclose(dump);}exit(22);}
 }
 static void vint(void){if(getenv("UMK3_TEST_IRQ_QUEUE")){umk3_queue_test_deliveries++;return;}irq(0x000AB2);}
@@ -392,7 +403,139 @@ const GameRamLayout g_game_layout={0};
 /* Diagnostic ring only; no guest writes or instruction substitutions. */
 static struct {uint32_t pc,sp,a5,d0,d1;uint16_t sr;} trace_ring[256];
 static unsigned trace_count;
+/* Cycle corrections at native retirement only. No side-effecting bus reads. */
+extern uint32_t refresh_due, dma_in_instruction;
+static int operand_word(unsigned int address, unsigned *out) {
+ address &= 0xffffffu;
+ if (address < 0x3fffffu) *out = (g_rom[address]<<8)|g_rom[address+1];
+ else if (address >= 0xe00000u) *out=(g_ram[address&65535]<<8)|g_ram[(address+1)&65535];
+ else return 0;
+ return 1;
+}
+static unsigned br_div_cost;
+static int elapsed_extra(unsigned at){
+ unsigned hi=g_rom[at], lo=g_rom[at+1], reg=lo&7;
+ if((hi&0xf1)==1 && !(lo&0x38u) && (lo&0xc0u) && reg!=((hi>>1)&7u))
+  return (g_cpu.D[(hi>>1)&7u]&16u)?0:-2;
+ if ((hi&0xf0u)==0x80 && (lo&0xc0u)==0xc0 && !(g_cpu.SR&2u)){
+   unsigned dst=(hi>>1)&7u,divisor=0,quotient=g_cpu.D[dst]&65535u,rem=g_cpu.D[dst]>>16;
+   unsigned addr=g_cpu.A[reg];
+   /* Rebuild the pre-instruction dividend from a successful division.
+      Never sample device ports or change the arithmetic in the recompiler. */
+   switch(lo&0x3f){
+    case 0x38:{unsigned ext;
+      if(!operand_word(at+2,&ext)||!operand_word((unsigned)(int)(int16_t)ext,&divisor))return 0;
+      break;}
+    case 0x39:{unsigned hiw,low;
+      if(!operand_word(at+2,&hiw)||!operand_word(at+4,&low)||!operand_word((hiw<<16)|low,&divisor))return 0;
+      break;}
+    case 0x3c:if(!operand_word(at+2,&divisor))return 0;break;
+    default:
+     switch((lo>>3)&7){
+      case 0:if(dst==reg)return 0;divisor=g_cpu.D[reg]&65535u;break;
+      case 3:addr-=2;
+      case 2:case 4:if(!operand_word(addr,&divisor))return 0;break;
+      case 5:{unsigned ext;if(!operand_word(at+2,&ext)||!operand_word(addr+(int16_t)ext,&divisor))return 0;break;}
+      default:return 0;
+     }
+   }
+   if(!divisor)return 0;
+   int cost;
+   if(hi&1u){
+    int den=(int16_t)divisor,q=(int16_t)quotient,negative=q*den+(int16_t)rem<0;
+    unsigned mag=(unsigned)(q<0?-q:q);
+    cost=152+negative*2-2*__builtin_popcount(mag>>1);
+    if(den>=0)cost+=negative?2:-2;
+   }else{
+    unsigned x=quotient*divisor+rem,cut=divisor<<16;
+    cost=76;
+    for(int i=0;i<15;i++){
+     unsigned carry=x>>31;x<<=1;
+     if(!carry)cost+=(x<cut)?4:2;
+     if(carry||x>=cut)x-=cut;
+    }
+   }
+   br_div_cost=(unsigned)cost;
+   return cost-((hi&1u)?158:140);
+ }
+ if(hi>=0x62 && hi<=0x6f){
+  if(lo) return g_cpu.PC==at+2 ? -2:0;
+  return g_cpu.PC==at+4 ? 2:0;
+ }
+ if((hi&0xf0)==0x50 && (lo&0xf8)==0xc8 && g_cpu.PC==at+4)
+  return (g_cpu.D[reg]&0xffff)==0xffff ? 4:2;
+ if((hi>>4)==14 && (lo&0x20) && (lo&0xc0)!=0xc0 && reg!=((hi>>1)&7))
+  return (int)(g_cpu.D[(hi>>1)&7]&63)*2-8;
+ if((hi>>4)==12 && (lo&0xc0)==0xc0){
+  unsigned src,base=g_cpu.A[reg];
+  switch(lo&63){
+    case 0x38:{unsigned ext;
+      if(!operand_word(at+2,&ext)||!operand_word((unsigned)(int)(int16_t)ext,&src))return 0;
+      break;}
+    case 0x39:{unsigned hiw,low;
+      if(!operand_word(at+2,&hiw)||!operand_word(at+4,&low)||!operand_word((hiw<<16)|low,&src))return 0;
+      break;}
+   case 0x3c: if(!operand_word(at+2,&src))return 0;break;
+   default:
+    switch((lo>>3)&7){
+     case 0: if(reg==((hi>>1)&7))return 0;src=g_cpu.D[reg]&65535;break;
+     case 3:base-=2; /* post-increment already committed */
+     case 2:case 4:if(!operand_word(base,&src))return 0;break;
+     case 5:{unsigned ext;if(!operand_word(at+2,&ext)||!operand_word(base+(int16_t)ext,&src))return 0;break;}
+     default:return 0;
+    }
+  }
+  if(hi&1)src=(src^(src<<1))&65535u;
+  return 2*__builtin_popcount(src)-16;
+ }
+ return 0;
+}
+unsigned bq_overlap,br_ram_clocks;
 void umk3_trace_pc(uint32_t pc){
+ /* A taken DBcc -2 retires too. Each iteration has its own fetch
+    and can cross the next refresh boundary without changing PC. */
+ if(pc<0x3fffffu && (g_cpu.PC!=pc || (pc<0x3ffffdu &&
+    (g_rom[pc]&0xf0u)==0x50u && (g_rom[pc+1]&0xf8u)==0xc8u &&
+    g_rom[pc+2]==0xff && g_rom[pc+3]==0xfe))) {
+  int more=elapsed_extra(pc);
+  /* Refresh is sampled on instruction fetch, before a data operand
+     can start DMA and block the processor. Do not charge the stall twice. */
+  uint32_t stamp=g_audio_cycle_counter-dma_in_instruction-br_ram_clocks;
+  br_ram_clocks=0;
+  dma_in_instruction=0;
+  extern unsigned br_in_delay;
+  if(!br_in_delay && stamp>=refresh_due){
+   refresh_due=stamp+128u;
+   more+=2;
+  }
+  if(bq_overlap) {
+    extern unsigned umk3_baseline_instruction_cycles(uint32_t);
+    unsigned nominal=umk3_baseline_instruction_cycles(pc);
+    more-=(int)(nominal<bq_overlap?nominal:bq_overlap);
+    bq_overlap=0;
+  }
+  /* A long multiple transfer shares its bus refresh with its
+     internal register cycles. Don't charge that refresh on the next opcode. */
+  unsigned op=((unsigned)g_rom[pc]<<8)|g_rom[pc+1];
+  if((op&0xfbc0u)==0x48c0u && ((op>>3)&7u)>=2u && pc+3u<0x400000u) {
+    unsigned list=((unsigned)g_rom[pc+2]<<8)|g_rom[pc+3];
+    if(stamp + 8u*__builtin_popcount(list) + (more>0?(unsigned)more:0u)>=refresh_due)
+      refresh_due+=128u;
+  }
+  /* Dynamic shifts can consume the pending refresh window. */
+  if ((g_rom[pc]>>4)==14 && (g_rom[pc+1]&0x20u) && (g_rom[pc+1]&0xc0u)!=0xc0u){
+     unsigned n=(g_rom[pc]>>1)&7u,amt=g_cpu.D[n]&63u;
+     if (amt && n!=(g_rom[pc+1]&7u) && stamp+2u*amt>=refresh_due)
+         refresh_due+=128u;
+  }
+  if(br_div_cost){
+   if(stamp+br_div_cost+(stamp+128u==refresh_due?2u:0u)>=refresh_due)refresh_due+=128u;
+   br_div_cost=0;
+  }
+  g_audio_cycle_counter+=more;
+  g_cycle_accumulator+=more;
+
+ }
  if(command_trace92_enabled)umk3_command_observe92(pc,trace_count);
  if(pc==0x219e2u||pc==0x21a08u){
   static int initialized;static FILE *commands;

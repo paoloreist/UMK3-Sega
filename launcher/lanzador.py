@@ -288,7 +288,7 @@ class Launcher:
         self.closing=False
         self.lobby=None
         self.fightcade_exe=None
-        root.title("UMK3 Port Nativo PC  ·  Beta 1.0.0.13")
+        root.title("UMK3 Port Nativo PC  ·  Beta 1.0.0.14")
         root.iconbitmap(default=str(net.ROOT/"umk3.ico"))
         root.resizable(False,False)
         root.protocol("WM_DELETE_WINDOW",self.close)
@@ -333,7 +333,10 @@ class Launcher:
             right.grid(row=row,column=1,sticky="ew",padx=(4,0),pady=4)
         ttk.Separator(frame).grid(row=4,column=0,columnspan=2,sticky="ew",pady=(11,9))
         self.history_button=ttk.Button(frame,text="Historial",command=self.open_history)
-        self.history_button.grid(row=7,column=0,columnspan=2,sticky="ew",pady=(5,0))
+        self.pad_button=ttk.Button(frame,text="Controles",command=self.open_controls)
+        self.pad_button.grid(row=7,column=0,sticky="ew",padx=(0,4),pady=(5,0))
+        self.history_button.grid(row=7,column=1,sticky="ew",padx=(4,0),pady=(5,0))
+        self._local_game=None
         self.home_items=tuple(frame.grid_slaves())
         home=frame
         self.manual_panel=ttk.Frame(home,padding=(0,4,0,0))
@@ -414,7 +417,7 @@ class Launcher:
     def set_mode(self,mode):
         self.active_mode=mode
         for widget in (self.local,self.manual_toggle,self.fightcade_button,self.lobby_button,
-                       self.radmin_button,self.network_options,self.history_button):
+                       self.radmin_button,self.network_options,self.pad_button,self.history_button):
             widget.configure(state="disabled" if mode else "normal")
         if mode is None:
             self.network_options.refresh()
@@ -428,6 +431,30 @@ class Launcher:
                 self.set_mode(None)
         window.bind("<Destroy>",closed,add="+")
         window.grab_set()
+
+    def open_controls(self):
+        if not self.at_home():
+            return
+        if self._local_game is not None and self._local_game.poll() is None:
+            self.status.set("Ya hay una partida local abierta. Usá F10 en el juego para cambiar los controles.")
+            return
+        try:
+            editor=subprocess.Popen([str(net.ROOT/"UMK3Controls.exe"),"--launcher"],
+                                    cwd=net.ROOT,creationflags=net.NO_WINDOW)
+        except OSError as error:
+            self.status.set(f"No se pudo abrir Controles. {error}")
+            return
+        self.set_mode("controls")
+        self.status.set("Editá los controles en la ventana abierta. Guardá o cancelá para volver.")
+        def check_editor():
+            code=editor.poll()
+            if code is None:
+                self.root.after(150,check_editor)
+                return
+            self.set_mode(None)
+            self.status.set({23:"Controles guardados. Podés cambiarlos con F10 en el juego.",
+                             0:""}.get(code,f"No se pudo abrir Controles (error {code})."))
+        self.root.after(150,check_editor)
 
     def open_history(self):
         if self.at_home():
@@ -638,6 +665,7 @@ class Launcher:
             if rom is not None:
                 from FC2.local_dispatch37 import start
                 game=start(rom)
+                self._local_game=game
                 def check_launch():
                     code=game.poll()
                     if code is None:
@@ -754,6 +782,9 @@ class Launcher:
         self.status.set("Cerrando la partida…")
 
     def close(self):
+        if self.active_mode=="controls":
+            self.status.set("Primero cerrá la ventana de controles.")
+            return
         if self.active_mode=="fightcade":
             self.fc_panel.win.lift()
             return

@@ -214,18 +214,51 @@ static void dma_run_68k_to_vdp(GVDP *v)
     uint32_t len = dma_length(v);
     uint32_t src = dma_source_68k(v);
     if (!v->bus_read) return;
-    /* Hardware freezes the 68K for the whole 68K->VDP transfer. Bandwidth is
-     * raster-gated access slots: ~205 words/line with the display blanked
-     * (vblank or display off; ~166 in H32), ~18 words/line during active
-     * display (~16 in H32). 488 68K cycles per line. Without this charge the
-     * V-int handler's big vblank DMAs (sprite table, hscroll, queued art)
-     * consume zero raster time and the main loop resumes tens of lines
-     * earlier than hardware. */
+    /* Count words separately in the fast and active parts of a frame.
+       One VRAM word uses two slots. A DMA crossing the pre-display
+       boundary cannot retain the blanking rate for its entire length. */
     {
-        int blanked = v->in_vblank || !MODE2_DISPLAY_ON(v);
-        uint32_t slots = blanked ? (MODE4_H40(v) ? 205u : 166u)
-                                 : (MODE4_H40(v) ? 18u  : 16u);
-        uint32_t charge = (uint32_t)(((uint64_t)len * 488u) / slots);
+        extern unsigned umk3_dma_line_left(void);
+        const int wide = MODE4_H40(v);
+        const int video = ((v->code & 15u) == CODE_VRAM_WRITE);
+        const unsigned fast = video ? (wide ? 102u : 83u) : (wide ? 198u : 161u);
+        const unsigned slow = (wide ? 18u : 16u) >> video;
+        const unsigned height = gvdp_screen_height(v);
+        const int blanked = v->in_vblank || !MODE2_DISPLAY_ON(v);
+        uint64_t duration = 0;
+        int continued=0;
+        unsigned left = len;
+        int line = (int)v->scanline;
+        extern unsigned br_raster(void);
+        unsigned start=br_raster();
+        unsigned part=start>=3420u?0u:3420u-start;
+        while (left) {
+            int vb=line>=(int)height && line<261;
+            unsigned stop=vb ? 261u : (unsigned)line+1u;
+            unsigned rate=vb || !MODE2_DISPLAY_ON(v)?fast:slow;
+            unsigned window=(stop-(unsigned)line-1u)*3420u+part;
+            unsigned fits=window*rate/3420u;
+            if (left<fits) { duration+=(uint64_t)left*3420u/rate;break; }
+            if(left>fits)continued=1;
+            duration+=window;
+            left-=fits;
+            line=stop==262u?0:(int)stop;
+            part=3420u;
+        }
+        extern unsigned dma_phase;
+        /* Keep the original master-clock delay of this transfer.
+           The phase carried from earlier DMAs belongs to the CPU only. */
+        const unsigned bus_delay=(unsigned)duration;
+        duration+=dma_phase;
+
+        uint32_t charge = (uint32_t)(duration / 7u);
+        extern void umk3_lock_bus(unsigned);
+        umk3_lock_bus(bus_delay);
+        dma_phase=(unsigned)(duration%7u);
+        /* When a transfer extends into the next DMA window, the bus
+           stall overlaps the cost of the instruction that started it. */
+        extern unsigned bq_overlap;
+        if(continued) bq_overlap=charge;
         s_pending_68k_stall += charge;
 #ifdef GEN_DEV_TRACE
         /* [DMA-STALL] any single 68K->VDP transfer charging more than ~half a
@@ -323,6 +356,12 @@ static void maybe_start_dma(GVDP *v)
 /* ---- 68K port interface --------------------------------------------------- */
 static void set_register(GVDP *v, unsigned index, uint8_t value)
 {
+    /* On a rising VINT enable edge the VDP can already have an
+       unacknowledged level 6. Re-evaluate the line even between scans. */
+    if (index==1 && (value&0x20) && !(v->reg[1]&0x20) && v->vint_pending) {
+        extern void bo_vint_assert(GVDP *);
+        bo_vint_assert(v);
+    }
     if (index < GVDP_NUM_REGISTERS) v->reg[index] = value;
 }
 
@@ -351,8 +390,40 @@ void gvdp_write_control(GVDP *v, uint16_t value)
     }
 }
 
+/* Master ticks of the available external VDP slots per line.
+   VRAM uses two byte slots, CRAM/VSRAM one word slot. */
+static unsigned bq_slot(int wide,unsigned after){
+  unsigned line=after/3420u,lo=after%3420u,t;
+  for(unsigned k=0;k<(wide?18u:16u);k++){
+    if(wide) t=k==0?352u:k>=16?3364u+16u*(k-16u):820u+128u*(k-1+(k-1)/3);
+    else t=k<2?230u+280u*k:k>=14?3350u+20u*(k-14u):810u+160u*(k-2+(k-2)/3);
+    if(t>lo)return line*3420u+t;
+  }
+  return (line+1u)*3420u+(wide?352u:230u);
+}
+static unsigned bq_fifo[4],bq_next;
+static void bq_data_hold(const GVDP *v){
+  unsigned height=gvdp_screen_height(v),line=v->scanline;
+  if((line>=height && line<261u)||!MODE2_DISPLAY_ON(v))return;
+  unsigned base=((262u+line-height)%262u)*3420u;
+  extern unsigned umk3_dma_line_left(void);
+  extern unsigned br_raster(void);
+  unsigned now=base+br_raster();
+  unsigned ready=bq_fifo[bq_next],last=bq_fifo[(bq_next+3u)&3u];
+  if(now<ready){
+    unsigned aligned=((ready+6u)/7u)*7u;
+    extern unsigned dma_phase;
+    unsigned until=aligned-now+dma_phase;
+    s_pending_68k_stall+=until/7u; dma_phase=until%7u;
+  }
+  unsigned finish=bq_slot(MODE4_H40(v),last>now?last:now);
+  if(!(v->code&6u))finish=bq_slot(MODE4_H40(v),finish);
+  bq_fifo[bq_next]=finish;
+  bq_next=(bq_next+1u)&3u;
+}
 void gvdp_write_data(GVDP *v, uint16_t value)
 {
+    bq_data_hold(v);
     v->control_pending = 0;
     evt_push(v, GVDP_EVT_DATA, v->code, v->address, value, REG_AUTOINC(v), 0, 0,
              v->dma_fill_pending ? GVDP_SKIP_FILL_TRIGGER : 0);
@@ -428,7 +499,7 @@ uint16_t gvdp_read_control(GVDP *v)
     if (v->in_vblank)        s |= 0x0008;
     if (v->in_hblank)        s |= 0x0004;
     if (v->dma_active)       s |= 0x0002;
-    v->vint_pending = 0;
+    /* A read clears the control latch. The 68000 acknowledges INT6 separately. */
     /* Advance a phantom H-blank between status reads so 68K routines that pace
      * on the H-blank flag (e.g. Sonic 1's SEGA-chant DAC feeder, which polls
      * $C00004 bit 2 between samples) make progress under our per-whole-line
@@ -439,9 +510,20 @@ uint16_t gvdp_read_control(GVDP *v)
 
 uint16_t gvdp_read_hv_counter(const GVDP *v)
 {
-    /* Approximate: V counter in the high byte, H counter low. Refined during
-     * raster-timing validation. */
-    return (uint16_t)(((v->scanline & 0xFF) << 8) | (v->in_hblank ? 0x00 : 0x80));
+    /* Horizontal divider and retrace in NTSC progressive mode. */
+    extern unsigned umk3_dma_line_left(void);
+    extern unsigned br_raster(void);
+    unsigned delta=br_raster();
+    unsigned t=delta%3420u,h;
+    if (!(v->reg[12]&1u)) h=t<300u?0x85u+t/20u:0xe9u+(t-300u)/20u;
+    else if(t<280u)h=0xa5u+t/16u;
+    else if(t<321u)h=t<304u?0xe4u+(t-272u)/16u:0xe6u;
+    else if(t<652u)h=0xe7u+(t-321u+2u*(t>=399u)+(t>=478u)+(t>=497u)+2u*(t>=575u))/20u;
+    else h=0xf8u+(t-652u)/16u;
+    unsigned vc=(v->scanline+delta/3420u)%262u;
+    unsigned vmax=(v->reg[1]&4u)?((v->reg[1]&8u)?0x106u:0xeau):0xdau;
+    if(vc>vmax)vc-=262u;
+    return (uint16_t)((vc<<8)|(h&255u));
 }
 
 /* ---- Per-scanline timing -------------------------------------------------- */
@@ -451,6 +533,10 @@ unsigned gvdp_begin_scanline(GVDP *v, int line)
     int active_h = gvdp_screen_height(v);
 
     v->scanline = (uint16_t)line;
+    if((unsigned)line==gvdp_screen_height(v)){
+       for(unsigned q=0;q<4;q++)bq_fifo[q]=0;
+       bq_next=0;
+    }
 
     if (line < active_h) {
         /* H-int counter: reloads with reg[10] and fires when it underflows. */
@@ -464,11 +550,11 @@ unsigned gvdp_begin_scanline(GVDP *v, int line)
         v->hint_counter = REG_HINT_RATE(v);
         if (line == active_h) {        /* entering vblank                     */
             v->in_vblank = 1;
-            v->vint_pending = 1;
+            /* INT6 is raised at the VINT dot by machine_run_frame. */
             if (MODE2_VINT_ON(v)) irq |= GVDP_IRQ_VBLANK;
         }
     }
-    if (line == 0) v->in_vblank = 0;
+    if (line == 261 || line == 0) v->in_vblank = 0;
     return irq;
 }
 

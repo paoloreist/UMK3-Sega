@@ -14,7 +14,7 @@ python -B tools\build.py all --zig $zig --sdl $sdl -j 3
 
 El destino **all** ejecuta las pruebas unitarias y genera build/local/UMK3Prototype.exe y build/online/UMK3Prototype.exe. También se pueden elegir **test**, **local** u **online**. Para compilar y ejecutar las pruebas unitarias no se necesita una ROM.
 
-Los motores de desarrollo pueden tener otra huella. Las integraciones de la beta verifican la identidad de los ejecutables y sus archivos. La entrega 1.0.0.13 se compiló con Zig para x86_64-windows-gnu y -mcpu=baseline. El destino **local** también genera build/UMK3Controls.exe.
+Los motores de desarrollo pueden tener otra huella. Las integraciones de la beta verifican la identidad de los ejecutables y sus archivos. La entrega 1.0.0.14 se compiló con Zig para x86_64-windows-gnu y -mcpu=baseline. El destino **local** también genera build/UMK3Controls.exe.
 
 ## Instalador sin ROM
 

@@ -65,3 +65,18 @@ El ensayo local no verifica una partida por Internet, una sesión pública de Ra
 ## Regresión del torneo en 1.0.0.13
 
 Se reprodujo la demostración suprema del décimo premio durante 54.354 cuadros con el motor local. El recorrido terminó sin cierre, con 68000 y Z80 nativos, sin instrucciones interpretadas ni fallos de guarda.
+
+## Verificación de la 1.0.0.14
+
+En Windows x64 se verificaron los dos instaladores. El completo pasó la instalación limpia y la actualización de una copia de la 1.0.0.13, conservando las preferencias de prueba. El de GitHub rechazó la ausencia de ROM y un archivo inválido, y completó la instalación con la ROM USA correcta. Se cotejaron 2.529 archivos en cada caso.
+
+Desde Jugar local se llegó al combate. En las dos ediciones pasó la prueba de chat entre dos procesos. Se probaron el configurador de mandos y el historial con seis rutas, borrado y deshacer. Las pruebas usaron audio simulado.
+
+Con los motores de esta entrega, en dos procesos por UDP local se simularon dos condiciones de red. En ambos casos se pidió una serie FT2, se eligieron personajes y se probó un tramo de combate. No se midieron series completas ni servidores públicos.
+
+| Formato | Demora por lado | Variación | Pérdida | Runahead | Comparaciones iguales |
+| --- | --- | --- | --- | --- | --- |
+| 1 vs 1 | 30 ms | ±3 ms | 1 % | 0 | 173 de 173 |
+| 2 vs 2 | 18 ms | ±3 ms | 0 % | 1 | 173 de 173 |
+
+Ambos ensayos usaron delay cero y seis entradas por paquete. Los contadores de instrucciones interpretadas del 68000 y del Z80 quedaron en cero. Se compararon las huellas de los cuadros confirmados en las dos instancias. La referencia de 360 casos contra la ROM corresponde al laboratorio del motor, con arranque original, antes de empaquetar la beta.

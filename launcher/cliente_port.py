@@ -15,8 +15,8 @@ def digest(path):
 
 PORT=Path(__file__).resolve().parent
 CLIENT=PORT/"FC2"
-MANIFEST="e3f5ce15c4d7de742801311a21b02edbe5f42523969635669cd0a8d564381762"
-ENGINE="2aa8be9b9c8f9baa79a8a457f6be7f12f8cf8529b5399400f1cb269491883bab"
+MANIFEST="92a0c256858e7fc3d6866d7f754b93b94c674d7f7221956652fcb0c3bc451189"
+ENGINE="221af813f8a56b70f6c6ed890ab443a74cd843fccbca04a2d3408e97e6f947cf"
 
 DELAY_FILE=PORT/"fightcade_delay.json"
 
@@ -101,7 +101,7 @@ def history(client=CLIENT):
             points=[]
             scores=[0,0]
             for i,b in enumerate(details["bouts"],1):
-                if (b["bout"]!=i or not b["peer_proof_agreed"] or b["sha256"] not in (ENGINE,"8e7273a8d0655b5fbc54149b2e40c8f087b227ae78bc638965060de6f6816037","90082bb8fdc04e84569e6cc6c34375932825dece2649a5fdc649559054d4defa","deab7d2a0f2c3e2c8ffcbdedd66977952de7384cbcdedeb72027680934fe855b","e48085bb131cbdc45d1eadd918e6a5d36dbb923100b0bb10194729e769b01237","8ae4aae591bff4e2e97494f179b757bb60891850f64147dd68ac2c8a7590ea2b","5def2f38365e8cedf5e3fcf3624ad1229d1e208b600a36d8b7ef05e1b2112c32") or
+                if (b["bout"]!=i or not b["peer_proof_agreed"] or b["sha256"] not in (ENGINE,"39377b52964ce7d8139ead1422756d43d744c80339a347b323ad0a36ecd1102d","2aa8be9b9c8f9baa79a8a457f6be7f12f8cf8529b5399400f1cb269491883bab","8e7273a8d0655b5fbc54149b2e40c8f087b227ae78bc638965060de6f6816037","90082bb8fdc04e84569e6cc6c34375932825dece2649a5fdc649559054d4defa","deab7d2a0f2c3e2c8ffcbdedd66977952de7384cbcdedeb72027680934fe855b","e48085bb131cbdc45d1eadd918e6a5d36dbb923100b0bb10194729e769b01237","8ae4aae591bff4e2e97494f179b757bb60891850f64147dd68ac2c8a7590ea2b","5def2f38365e8cedf5e3fcf3624ad1229d1e208b600a36d8b7ef05e1b2112c32") or
                     not b["submitted"] or b["desyncs"] or max(scores)>=data["ft"] or b["win"]["winner"] not in (1,2)):
                     raise ValueError("Comprobante incompleto")
                 scores[b["win"]["winner"]-1]+=1

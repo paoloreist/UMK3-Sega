@@ -354,11 +354,7 @@ void machine_set_pad(int port, uint16_t buttons)
 {
     if (port >= 0 && port < 2) {
         g_machine.bus.pad[port] = buttons;
-        /* New read burst this frame: clear the 6-button TH edge counter so the
-         * controller protocol restarts from the 3-button reads (models the
-         * ~1.5ms hardware timeout between bursts). */
-        g_machine.bus.pad_th_count[port] = 0;
-        g_machine.bus.pad_th_prev[port]  = g_machine.bus.io_data[port] & 0x40;
+
     }
 }
 
@@ -416,6 +412,44 @@ uint32_t machine_z80_stamp(void)
     return s_line_base + s_z80_off;
 }
 
+unsigned bn_gap;
+static unsigned z_at, bank_wait, dma_until;
+/* The debug audio line may be rebased to the frame slot by a CPU yield.
+   Only the VDP line chosen by the main scheduler can delimit DMA windows. */
+static unsigned bp_vdp_line;
+static GenesisMachine *active_z;
+static unsigned long z_before;
+unsigned bo_ym_offset(void) {
+    if (!active_z) return 0;
+    return (unsigned)(active_z->z80.cyc-z_before)*15u;
+}
+extern unsigned umk3_dma_line_left(void);
+extern uint32_t g_audio_cycle_counter;
+void umk3_lock_bus(unsigned length){
+    extern unsigned br_raster(void);
+    dma_until=br_raster()+length;
+}
+void umk3_zram_cycle(GenesisBus *b) {
+    if(b==&g_machine.bus){
+        extern unsigned br_ram_clocks;
+        ++br_ram_clocks; ++g_audio_cycle_counter;
+    }
+}
+void umk3_bus_wait(void){
+    if (!active_z) return;
+    unsigned access=s_z80_off+bank_wait+(unsigned)(active_z->z80.cyc-z_before)*15u;
+    if(access<dma_until) {
+        bank_wait+=dma_until-access;
+        /* A second active DMA window extends the wait and supersedes
+           the arbitration penalty already paid in the preceding window. */
+        unsigned end=3420u;
+        if (bp_vdp_line>=(unsigned)gvdp_screen_height(&g_machine.vdp) && bp_vdp_line<261u)
+          end=(261u-bp_vdp_line)*3420u;
+        if (access<end && dma_until>end)return;
+        
+    }
+    bank_wait+=45u;
+}
 static void step_z80(GenesisMachine *m, uint32_t target)
 {
     if (!m->bus.z80_reset_off || m->bus.z80_busreq) return;   /* Z80 halted */
@@ -437,6 +471,7 @@ static void step_z80(GenesisMachine *m, uint32_t target)
 #else
         m->z80.int_pending ? 1 : 0;
 #endif
+    /* Preserve the residue in master clocks during simultaneous DMA and cart reads. */
     uint32_t done = m->z80_cycle_debt;
 #ifndef GENESIS_Z80_RECOMP
     m->z80.cyc = 0;            /* per-slice t-state counter (kept bounded) */
@@ -444,14 +479,27 @@ static void step_z80(GenesisMachine *m, uint32_t target)
     while (done < target) {
         /* Stamp chip writes made by this instruction at its start cycle
          * (master) — machine_z80_stamp() reads this for the event queue. */
-        s_z80_off = done * MASTER_PER_Z80;
+        s_z80_off = z_at+done;
+        bank_wait=0;
 #ifdef GENESIS_Z80_RECOMP
-        done += z80_recomp_step_one();
+        done += z80_recomp_step_one()*15u;
 #else
         unsigned long c0 = m->z80.cyc;
+        /* INT is a line, sampled between opcodes while time remains. */
+        if (m->z80.nmi_pending || (m->z80.int_pending && m->z80.iff1 && !m->z80.iff_delay)) {
+            unsigned level=m->z80.int_pending;
+            umk3_z80_native_interrupt_tail(&m->z80);
+            m->z80.int_pending=level;
+            if(m->z80.cyc!=c0) {
+                done+=(uint32_t)(m->z80.cyc-c0)*15u;
+                continue;
+            }
+        }
         umk3_z80_profile_begin(m->z80.pc,m->z80.halted);
-        umk3_z80_machine_step(&m->z80,m->bus.z80_ram); /* native body/boundary with explicit reference fallbacks */
-        done += (uint32_t)(m->z80.cyc - c0);
+        active_z=m; z_before=c0;
+        umk3_z80_machine_step(&m->z80,m->bus.z80_ram);
+        active_z=NULL; /* native body/boundary with explicit reference fallbacks */
+        done += (uint32_t)(m->z80.cyc - c0)*15u + bank_wait;
 #endif
     }
     m->z80_cycle_debt = done - target;
@@ -470,6 +518,25 @@ static void step_z80(GenesisMachine *m, uint32_t target)
 #endif
 }
 
+static void bn_sync(unsigned until){
+    if(until<=z_at)return;
+    GenesisMachine *m=&g_machine;
+    unsigned ticks=until-z_at;
+    unsigned prev=s_z80_off;
+        step_z80(m, ticks);
+
+
+    s_z80_off=prev;
+    z_at=until;
+}
+void umk3_sync_bus(GenesisBus *bus){
+    if(bus!=&g_machine.bus)return;
+    extern unsigned br_raster(void);
+    unsigned stamp=br_raster();
+    if(stamp>3420u)stamp=3420u;
+    bn_sync(stamp);
+    g_machine.z80_cycle_debt=(15u-stamp%15u)%15u;
+}
 void machine_run_frame(GenesisScanlineSink sink, void *user)
 {
     GenesisMachine *m = &g_machine;
@@ -477,14 +544,34 @@ void machine_run_frame(GenesisScanlineSink sink, void *user)
     static uint8_t  idxbuf[GVDP_MAX_WIDTH];
     static uint32_t rowbuf[GVDP_MAX_WIDTH];
 
-    for (int line = 0; line < LINES_TOTAL; line++) {
+    for (int slot = 0; slot < LINES_TOTAL; slot++) {
+        int line = (slot + active_h) % LINES_TOTAL;
+        /* Preserve the TH pulse sequence until the controller timeout.
+         * Low three bits count rising edges, upper five count scanlines. */
+        for(unsigned n=0;n<2;n++) {
+           uint8_t pulses=m->bus.pad_th_count[n];
+           if(pulses&7u)m->bus.pad_th_count[n]=(pulses>>3)>=26 ? 0 : (uint8_t)(pulses+8u);
+        }
         unsigned irq = gvdp_begin_scanline(&m->vdp, line);
+        bp_vdp_line = (unsigned)line;
         g_snd_line = (unsigned)line;   /* [SND-TRACE] */
-        s_line_base = (uint32_t)line * MASTER_PER_LINE;
+        s_line_base = (uint32_t)slot * MASTER_PER_LINE;
         s_z80_off   = 0;   /* 68K writes during the chunk below land at the line start */
 
         /* Advance the recompiled 68K ~one scanline (it parks at WaitForVBlank). */
-        glue_run_game_chunk(M68K_PER_LINE);
+        const unsigned residue = (unsigned)(m->master_cycle % 7u);
+        if (!slot) {extern void br_new_frame(unsigned); br_new_frame(residue);}
+        const unsigned line_cycles = (MASTER_PER_LINE + residue) / 7u;
+        unsigned first = line_cycles;
+        if (slot==0 && g_snd_frame!=0) {
+            const unsigned vint = (m->vdp.reg[12] & 1u) ? 788u : 770u;
+            first = (vint + residue) / 7u;
+        }
+        z_at=0;
+        bn_gap=(slot==0 && g_snd_frame!=0)?3420u-((m->vdp.reg[12]&1u)?788u:770u):0u;
+        extern unsigned br_tail;
+        br_tail=(residue+3420u-bn_gap)%7u;
+        glue_run_game_chunk(first);
 
         /* If a prior V-int was latched while the 68K had IRQs masked (e.g. a
          * move #$2700,sr screen transition), deliver it now that the chunk above
@@ -492,12 +579,15 @@ void machine_run_frame(GenesisScanlineSink sink, void *user)
          * oracle instead of losing the masked V-int. */
         glue_own_vint_service_latched(&m->vdp);
 
-        /* Step the Z80 (SMPS driver) for its share of the line. */
-        step_z80(m, Z80_PER_LINE);
-
+        bn_sync(3420u-bn_gap);
+        bn_gap=0;
+        if (slot==0 && g_snd_frame!=0) {
+            m->vdp.vint_pending=1;
+            irq=(irq & ~GVDP_IRQ_VBLANK) | ((m->vdp.reg[1]&0x20)?GVDP_IRQ_VBLANK:0);
+        }
         /* Deliver interrupts to the 68K (and the Z80 at vblank). */
         if (irq & GVDP_IRQ_HBLANK) glue_own_interrupt(4, &m->vdp);
-        if (irq & GVDP_IRQ_VBLANK) {
+        if (slot==0 && g_snd_frame!=0) {
             /* Assert the Z80 vblank IRQ and LEAVE it pending — the Z80 takes it
              * on a later step_z80 (when IFF1 is enabled) and superzazu clears
              * int_pending on accept. The old code de-asserted immediately with
@@ -524,7 +614,12 @@ void machine_run_frame(GenesisScanlineSink sink, void *user)
 #else
             m->z80.int_pending = 1;   /* level-triggered vblank IRQ assert */
 #endif
-            glue_own_interrupt(6, &m->vdp);
+            if(irq & GVDP_IRQ_VBLANK) glue_own_interrupt(6, &m->vdp);
+            br_tail=(residue+3420u)%7u;
+            glue_run_game_chunk(line_cycles - first);
+            bn_sync(3420u);
+            m->z80.int_pending=0;
+
         }
 
         /* Render + emit active scanlines. In interlace mode 2 each raster
@@ -556,8 +651,19 @@ void machine_run_frame(GenesisScanlineSink sink, void *user)
             }
         }
 
+        dma_until=dma_until>3420u?dma_until-3420u:0u;
         m->master_cycle += MASTER_PER_LINE;
     }
+    extern void br_fm_finish(GenesisBus *);
+    br_fm_finish(&m->bus);
     g_snd_frame++;   /* [SND-TRACE] */
     umk3_machine_frame_observe();
+}
+
+unsigned br_raster(void) {
+    extern unsigned br_clock(void);
+    extern unsigned refresh_due;
+    int t=(int)(br_clock()-s_line_base);
+    if(g_audio_cycle_counter>=refresh_due)t+=14;
+    return t<0?0u:(unsigned)t;
 }

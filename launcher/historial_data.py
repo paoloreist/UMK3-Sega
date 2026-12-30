@@ -1,5 +1,8 @@
 """Read local match evidence. Opening the history never opens a network connection."""
 from collections import defaultdict
+from contextlib import closing
+import secrets
+import sqlite3
 from datetime import datetime
 from hashlib import sha256
 from pathlib import Path
@@ -9,8 +12,9 @@ import re
 from registro_online import nickname, save_json
 from formato_partida import MatchFormat
 
+STORE_ERRORS=(OSError,sqlite3.Error)
 FILTERS=("Todos","Fightcade","Kaillera","P2P directo","Radmin VPN")
-ROUTES={"directa":"P2P directo", "kaillera_p2p":"Kaillera · P2P", "kaillera":"Kaillera",
+ROUTES={"directa":"P2P directo", "kaillera_p2p":"Kaillera · P2P", "kaillera":"Kaillera · Servidor",
         "radmin":"Radmin VPN", "fightcade":"Fightcade"}
 ROSTER=("Kano","Sonya","Jax","Nightwolf","Sub-Zero","Stryker","Sindel","Sektor",
         "Cyrax","Kung Lao","Kabal","Sheeva","Shang Tsung","Liu Kang","Smoke",
@@ -214,8 +218,10 @@ def summarize(seq):
     mode=ROUTES[route]
     filters=[FILTERS[0]]
     if is_fc:filters.append(FILTERS[1])
-    if r['lobby']:filters.append(FILTERS[2])
-    if route in ('directa','kaillera_p2p'):filters.append(FILTERS[3])
+    if r['lobby'] or route.startswith("kaillera"):filters.append(FILTERS[2])
+    if route in ('directa','kaillera_p2p'):
+        filters.append(FILTERS[3])
+        if r['lobby']:mode=ROUTES['kaillera_p2p']
     if route=='radmin':
         filters.append(FILTERS[4])
         if r["lobby"]:mode="Kaillera · Radmin"
@@ -255,16 +261,46 @@ def summarize(seq):
                 mean=round(mean(ping),1) if ping else None,initial=initial[0] if initial else None,games=games,
                 smooth=rules.fluidez,match=r.get('match',''),certified=bool(r.get('certified')))
 
+# Logs, cached bouts and Fightcade receipts are independent sources. A history
+# deletion applies to one series in all views, even if that evidence is re-read.
+# Store only opaque series hashes and a batch id. No names or replay data.
+def _history_db(state):
+    return state/"historial"/"borradas.sqlite3"
+
+def remove_series(state,keys):
+    ids={file_key("serie/"+k) for k in keys}
+    if not ids:return None
+    path=_history_db(state)
+    path.parent.mkdir(parents=True,exist_ok=True)
+    batch=secrets.token_hex(16)
+    with closing(sqlite3.connect(path,timeout=1)) as db,db:
+        db.execute("CREATE TABLE IF NOT EXISTS deleted (id TEXT PRIMARY KEY,batch TEXT NOT NULL)")
+        db.executemany("INSERT OR IGNORE INTO deleted VALUES (?,?)",((k,batch) for k in ids))
+        return batch if db.total_changes else None
+
+def restore_series(state,batch):
+    if not batch:return
+    with closing(sqlite3.connect(_history_db(state),timeout=1)) as db,db:
+        db.execute("DELETE FROM deleted WHERE batch=?",(batch,))
+
+def _removed(state):
+    path=_history_db(state)
+    if not path.is_file():return set()
+    with closing(sqlite3.connect(path,timeout=1)) as db:
+        return {r[0] for r in db.execute("SELECT id FROM deleted")}
+
 def collect(state,native,clients):
     rows=defaultdict(list)
     for g in network_items(state)+fc_items(native,clients):
         rows[g["group"]].append(g)
     result=[]
+    deleted=_removed(state)
     for key,items in rows.items():
+        if file_key("serie/"+key) in deleted:continue
         try:result.append(summarize(items))
         except BAD:continue
     return sorted(result,key=lambda r:r["stamp"],reverse=True)
 
-def filter_rows(rows,choice):
-    return [r for r in rows if choice in r["filters"]]
+def filter_rows(rows,choice,incomplete=False):
+    return [r for r in rows if choice in r["filters"] and (not incomplete or not r["complete"])]
 

@@ -1,3 +1,10 @@
+# Beta 1 · 1.0.0.14
+
+- Ajustamos los tiempos del motor y la lectura del mando de seis botones. Se corrigieron adelantos de recuperación observados con Jade y diferencias de respuesta contra Motaro.
+- En Controles, elegí una acción o pulsá Configurar todos para recorrer el teclado o el mando.
+- El historial distingue Kaillera por servidor, P2P y Radmin. Podés filtrar partidas inconclusas, borrar filas de esta PC y deshacer con Ctrl+Z mientras la ventana siga abierta. El ranking se conserva.
+- Cerrá el juego y el cliente del port antes de actualizar en la misma carpeta. Para jugar online, usen la 1.0.0.14 en las dos PC.
+
 # Beta 1 · 1.0.0.13
 
 - Corregido el cierre durante la demostración suprema del décimo premio del torneo. Los motores local y de red respetan el acceso a la RAM del Z80. Actualicen los dos equipos antes de jugar.

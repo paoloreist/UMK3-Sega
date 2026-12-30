@@ -88,6 +88,8 @@ uint32_t  g_vblank_threshold   = 109312;  /* scanline 224 × 488 cycles */
  * instead of collapsing the handler's register burst onto a single
  * FM-sample boundary (the "boop/squelch" artifact). */
 uint32_t  g_audio_cycle_counter = 0;
+uint32_t refresh_due = 62u;
+unsigned dma_phase;
 /* NTSC wall-frame cycle budget — used in CYCLE_ACCURATE mode to cap
  * game-fiber work at hardware rate. 262 scanlines × 488 cycles each. */
 #define NTSC_CYCLES_PER_WALL_FRAME 127856u
@@ -650,7 +652,26 @@ static MainCpuClock s_main_cpu_clock;
 static unsigned s_main_cpu_divisor = 1;
 static uint32_t s_main_cpu_stalls;
 static int s_irq_in_progress = 0; /* also excludes interleaved IRQs from acceleration */
-static int32_t s_cycle_budget = 0;
+/* NTSC cold power-on beam, on-chip reset exception and first fetch.
+ * The game never pays reset on a state restore. */
+#define BR_RESET ((((262u-192u+159u)*3420u+1004u)/7u)+40u)
+static int32_t s_cycle_budget = -(int32_t)BR_RESET;
+/* Acknowledge the interrupt against the system clock, including
+ * cycles retired on the other side of this frame's first edge. */
+static int br_origin;
+unsigned br_tail;
+static int br_end(int n){
+    extern unsigned dma_phase;
+    return n<0 || (!n && dma_phase>=br_tail);
+}
+void br_new_frame(unsigned fraction) {
+    br_origin=(s_cycle_budget<0?-s_cycle_budget*7:0)-(int)fraction;
+}
+unsigned br_clock(void) {
+    extern unsigned dma_phase;
+    const int t=br_origin+(int)(g_audio_cycle_counter*7u+dma_phase);
+    return t>0?(unsigned)t:0u;
+}
 static int     s_game_yielded_vblank = 0;
 static int s_state_requested,s_state_parked;
 void glue_state_boundary_request(int requested)
@@ -686,6 +707,16 @@ static int     s_interleave_active = 0;
 
 /* Called from DoCycles (inside Iterate). Runs game code for a chunk. */
 static cc_u32f s_chunk_cycles = 0;  /* budget for current chunk */
+
+/* Remaining part of the current scanline in master clocks. */
+unsigned umk3_dma_line_left(void)
+{
+    if (!s_interleave_active || s_in_vblank_service) return 3420u;
+    if (s_cycle_budget <= 0) return 0;
+    extern unsigned bn_gap;
+    const unsigned left = (unsigned)s_cycle_budget * 7u + bn_gap;
+    return left > 3420u ? 3420u : left;
+}
 
 void glue_run_game_chunk(cc_u32f cycles)
 {
@@ -728,7 +759,14 @@ void glue_run_game_chunk(cc_u32f cycles)
     if (divisor != s_main_cpu_divisor) s_main_cpu_clock.remainder = 0;
     s_main_cpu_divisor = divisor;
     s_main_cpu_stalls = 0;
-    s_cycle_budget = (int32_t)cycles;
+    /* A bus transaction can finish past this line. Keep that time
+       charged, even for transfers that span several complete lines. */
+    if (s_cycle_budget <= 0) {
+        s_cycle_budget += (int32_t)cycles;
+        if (br_end(s_cycle_budget)) return;
+    } else {
+        s_cycle_budget = (int32_t)cycles;
+    }
     s_budget_cyc_seen = g_audio_cycle_counter;  /* drain from here (see check_cycle_budget) */
     s_interleave_active = 1;
     instruction_watchdog_reset();
@@ -769,7 +807,7 @@ static void check_cycle_budget(void)
         if (now > s_budget_cyc_seen)
             s_cycle_budget -= (int32_t)(now - s_budget_cyc_seen);
         s_budget_cyc_seen = now;   /* also re-syncs after the per-frame reset */
-        if (s_cycle_budget <= 0) {
+        if (br_end(s_cycle_budget)) {
             /* This is a real cooperative yield to the scanline scheduler.
              * Keep the bus watchdog's "without yield" window aligned with
              * the instruction watchdog, which glue_run_game_chunk resets on
@@ -805,8 +843,10 @@ void umk3_terminal50_host_budget(void)
  * axis (hardware time passes during the freeze), drains the interleave budget
  * via check_cycle_budget's delta on the next bus access (main-loop DMA), and
  * is picked up as raster debt by the own-backend handler paths (V-int DMA). */
+uint32_t dma_in_instruction;
 void glue_charge_68k_stall(uint32_t cycles)
 {
+    dma_in_instruction+=cycles;
     g_audio_cycle_counter += cycles;
     if (s_interleave_active && !s_in_vblank_service)
         s_main_cpu_stalls += cycles;
@@ -825,6 +865,8 @@ void glue_charge_68k_stall(uint32_t cycles)
  * desynced VRAM. We now LATCH it and deliver at the next scanline whose mask
  * permits — see glue_own_vint_service_latched(). */
 static int s_own_vint_latched = 0;
+static unsigned br_edge,br_ack;
+unsigned br_in_delay;
 
 /* --- STAGE 1: interleaved interrupt delivery (behind GENESIS_INTERLEAVE_IRQ) --
  * The atomic model runs a V-int/H-int handler to completion on the MAIN fiber
@@ -953,7 +995,9 @@ static void own_run_handler_interleaved(int level, GVDP *vdp)
     g_cpu.A[7] = STK;
     g_cpu.SR = (uint16_t)((g_cpu.SR & ~0x0700u) | ((uint16_t)(level & 7) << 8));
     s_irq_in_progress = 1;
-    uint8_t saved_vb = vdp->in_vblank; vdp->in_vblank = 1;
+    g_audio_cycle_counter += br_ack ? br_ack : 50u + (10u-(br_clock()/7u)%10u)%10u;
+    br_ack=0;
+    /* The raster continues to advance during interleaved interrupts. */
     g_rte_pending = 0; g_rte_pending_ptr = &s_rte_dummy; g_rte_pending = 0;
     if (genesis_force_interp()) {
         M68kiStatus status=m68k_interp_run_handler(m68k_read32(level == 6 ? 0x78 : 0x70) & 0xFFFFFFu);
@@ -962,12 +1006,17 @@ static void own_run_handler_interleaved(int level, GVDP *vdp)
     if (level == 6) { if (g_game_spec.call_vblank) g_game_spec.call_vblank(); }
     else            { if (g_game_spec.call_hblank) g_game_spec.call_hblank(); }
     g_rte_pending_ptr = &s_rte_real; g_rte_pending = 0;
-    vdp->in_vblank = saved_vb;
+    
     for (int i = 0; i < 256; i++) g_ram[(byteoff + i) & 0xFFFFu] = save[i];
     g_cpu = saved;
     recomp_interrupt_context_leave(saved_split_sp_popped);
     s_irq_in_progress = 0;
     s_game_yielded_vblank = 0;
+    /* A fresh vertical edge can arrive inside the handler. Re-sample
+     * after the return has retired before the interrupted code resumes. */
+    if(s_own_vint_latched && ((g_cpu.SR>>8)&7)<6){
+       extern void bo_vint_retire(void);bo_vint_retire();
+    }
 }
 
 /* Own-backend interrupt delivery — the clownmdemu-free twin of
@@ -987,6 +1036,10 @@ static void umk3_service_pending_irq(void) {
         if(!(g_machine.vdp.reg[1]&0x20)) umk3_irq_queue_masked_drops++; else umk3_irq_queue_ack_drops++;
         if(umk3_irq_queue_masked_drops+umk3_irq_queue_ack_drops<=8)fprintf(stderr,"IRQ_QUEUE_RETIRED pc=%06x VDP1=%02x pending=%u\n",g_cpu.PC,g_machine.vdp.reg[1],g_machine.vdp.vint_pending);
         return;
+    }
+    if(level==6) {
+        g_machine.vdp.vint_pending=0;
+        s_own_vint_latched=0;
     }
     own_run_handler_interleaved(level,&g_machine.vdp);
 }
@@ -1089,7 +1142,7 @@ void glue_own_interrupt(int level, GVDP *vdp)
  * yields exactly one V-int when unmasked, same as hardware/clownmdemu). */
 int glue_own_vint_service_latched(GVDP *vdp)
 {
-    if (!s_own_vint_latched || !s_game_running) return 0;
+    if (br_edge || !s_own_vint_latched || !s_game_running) return 0;
     if (umk3_any_yield_irq() && (!(vdp->reg[1]&0x20) || !vdp->vint_pending)) {
         if(!(vdp->reg[1]&0x20)) umk3_irq_latch_masked_drops++; else umk3_irq_latch_ack_drops++;
         if(umk3_irq_latch_masked_drops+umk3_irq_latch_ack_drops<=8)fprintf(stderr,"IRQ_LATCH_RETIRED pc=%06x VDP1=%02x pending=%u\n",g_cpu.PC,vdp->reg[1],vdp->vint_pending);
@@ -1105,6 +1158,34 @@ int glue_own_vint_service_latched(GVDP *vdp)
     return 1;
 }
 
+void bo_vint_assert(GVDP *v) {
+    if(v!=&g_machine.vdp || !s_game_running || !s_interleave_active || !umk3_any_yield_irq())return;
+    if(!s_irq_in_progress && s_pending_irq!=6){
+      unsigned pc=g_cpu.PC&0xffffffu;
+      s_own_vint_latched=1;
+      if(pc<0x400000u && (g_rom[pc]>>4)!=2u && ((g_cpu.SR>>8)&7u)<6u)br_edge=2;
+    }
+}
+void bo_vint_retire(void) {
+    if (!s_own_vint_latched || s_in_vblank_service || s_irq_in_progress ||
+        ((g_cpu.SR>>8)&7)>=6 || !s_interleave_active || !umk3_any_yield_irq()) return;
+    /* A second edge can be pending when the previous RTE restores SR. */
+    while (!s_irq_in_progress && s_own_vint_latched && ((g_cpu.SR>>8)&7)<6 &&
+           glue_own_vint_service_latched(&g_machine.vdp)) umk3_service_pending_irq();
+}
+void bp_fetch(void) {
+    if (!s_interleave_active || s_in_vblank_service)return;
+    if ((int32_t)(g_audio_cycle_counter-s_budget_cyc_seen)>=s_cycle_budget)check_cycle_budget();
+    if(br_edge) {
+        if(--br_edge){
+            br_in_delay=1; br_ack=50u+(10u-(br_clock()/7u)%10u)%10u;
+            return;
+        }
+        br_in_delay=0;
+    }
+    bo_vint_retire();
+    br_ack=0;
+}
 #ifdef UMK3_PORT_METRICS
 /* Actual queue/latch paths under an explicitly requested synthetic fixture.
  * Game callback only counts deliveries in this mode; no original code runs. */
@@ -1487,6 +1568,7 @@ void glue_end_of_wall_frame(void)
     /* Reset audio cycle stamp for next wall frame. After Phase 5 switchover,
      * audio_mixer_drain() is called right before this so the queue has
      * already been consumed with the old stamps. */
+    refresh_due=refresh_due>g_audio_cycle_counter?refresh_due-g_audio_cycle_counter:0;
     g_audio_cycle_counter = 0;
 }
 
@@ -1561,7 +1643,8 @@ void glue_restart_game_fiber(uint32_t resume_pc)
     s_game_yielded_break = 0;
 #endif
     s_interleave_active = 0;
-    s_cycle_budget = 0;
+    s_cycle_budget=-(int32_t)BR_RESET;
+    refresh_due=128u-BR_RESET%128u;
     s_main_cpu_divisor = 1;
     s_main_cpu_clock.remainder = s_main_cpu_stalls = 0;
     s_chunk_cycles = 0;
@@ -1660,6 +1743,18 @@ static int      s_spin_count = 0;
 
 static inline void spin_check(uint32_t byte_addr, int is_write)
 {
+    /* VDP data is a stream even when the bus address stays the same.
+       The VDP address advances on a word read. Repeated transfers
+       retire against the regular cycle budget, not the poll watchdog. */
+    /* With per-instruction interleaving a delay polling work RAM
+       also consumes real CPU time. The regular cycle budget already
+       yields to the VDP and samples interrupts during that wait. */
+    if ((byte_addr & 0xfffffcu)==0xc00000u ||
+        (s_interleave_active && (byte_addr & 0xffffffu)>=0xe00000u)) {
+        s_spin_count=0;
+        s_spin_addr=0;
+        return;
+    }
     if (is_write || s_in_vblank_service) {
         s_spin_addr  = 0;
         s_spin_count = 0;
@@ -2462,6 +2557,7 @@ typedef struct GlueRbSched {
     uint32_t hybrid_cycle_counter;
     int32_t  ws_margin;
     uint8_t  controller1, controller2;
+    uint16_t refresh_left; /* two alignment bytes */
     int32_t  vblank_fired, vblank_executed;
     int32_t  rte_real, rte_dummy, rte_ptr_is_dummy;
     int32_t  early_return;
@@ -2506,6 +2602,7 @@ size_t glue_rb_sched_save(void *dst, size_t cap)
     s.ws_margin            = g_ws_margin;
     s.controller1          = g_controller1_buttons;
     s.controller2          = g_controller2_buttons;
+    s.refresh_left=(uint16_t)((dma_phase<<8) | (refresh_due>g_audio_cycle_counter?refresh_due-g_audio_cycle_counter:0));
     s.vblank_fired         = s_vblank_fired_this_frame;
     s.vblank_executed      = s_vblank_executed_this_frame;
     s.rte_real             = s_rte_real;
@@ -2559,6 +2656,8 @@ int glue_rb_sched_load(const void *src, size_t len)
     g_ws_margin                 = s.ws_margin;
     g_controller1_buttons       = s.controller1;
     g_controller2_buttons       = s.controller2;
+    refresh_due=s.audio_cycle_counter+(s.refresh_left&255u);
+    dma_phase=(s.refresh_left>>8)%7u;
     s_vblank_fired_this_frame   = s.vblank_fired;
     s_vblank_executed_this_frame= s.vblank_executed;
     s_rte_real                  = s.rte_real;
@@ -2657,4 +2756,21 @@ uint64_t glue_rb_exec_digest(uint64_t h)
 int glue_rb_fiber_stack_range(uintptr_t *lo, uintptr_t *top)
 {
     return s_game_fiber ? fiber_stack_range(s_game_fiber, lo, top) : -1;
+}
+
+void br_boot_step(unsigned pc){
+    extern unsigned br_ram_clocks;
+    br_ram_clocks=0;
+    check_cycle_budget();
+    if (g_audio_cycle_counter>=refresh_due) {
+        refresh_due=g_audio_cycle_counter+128u;
+        g_cycle_accumulator+=2u;g_audio_cycle_counter+=2u;
+    }
+    if (pc+3u<0x400000u){
+      unsigned op=((unsigned)g_rom[pc]<<8)|g_rom[pc+1];
+      if((op&0xfbc0u)==0x48c0u && (op&0x38u)>=16u){
+        unsigned list=((unsigned)g_rom[pc+2]<<8)|g_rom[pc+3];
+        if(g_audio_cycle_counter+8u*__builtin_popcount(list)>=refresh_due)refresh_due+=128u;
+      }
+    }
 }

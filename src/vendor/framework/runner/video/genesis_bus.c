@@ -6,7 +6,7 @@
  * wall frame, advancing the chips between writes (see the stamping note in
  * genesis_machine.c).
  */
-#include "genesis_bus.h"
+#include "bo_fm_layout.h"
 #include "z80_profile.h"
 #include "genesis_expansion.h"
 #include "../audio/event_queue.h"
@@ -56,12 +56,54 @@ extern void glue_charge_68k_stall(uint32_t cycles);
 
 /* Synchronous CPU timer flags; rendered audio remains queued separately. */
 #define UMK3_MASTER_CYCLES_PER_FRAME (262ull * 3420ull)
-#include "ym_cpu_timers.h"
+#include "bo_fm_timers.h"
+#include <stddef.h>
+#include <stdlib.h>
+#include <stdio.h>
+_Static_assert(offsetof(GenesisBus,ym_timer_a_deadline)==offsetof(GenesisBus,ym_timer_b_period)+16,"FM layout unchanged");
+extern unsigned bo_ym_offset(void);
+static unsigned long long polls,blocked,writes;
+static uint64_t br_fm_last;
+static void br_fm_touch(uint64_t now){
+    uint64_t next=bo_ym_edge(now);
+    if (next>br_fm_last) br_fm_last=next;
+}
+/* A Z80 operation may finish a data write or a status read past the
+ * frame boundary. Account for samples already clocked beyond the end
+ * of the mix buffer before rebasing to the next frame. */
+void br_fm_finish(GenesisBus *b){
+    uint64_t next=bo_ym_edge(((uint64_t)g_snd_frame+1u)*UMK3_MASTER_CYCLES_PER_FRAME);
+    if(br_fm_last>next){
+       uint64_t ahead=br_fm_last-next;
+       if(b->ym_timer_a_running)b->ym_timer_a_deadline-=ahead;
+       if(b->ym_timer_b_running)b->ym_timer_b_deadline-=ahead;
+    }
+    br_fm_last=0;
+}
+static void fm_result(void) {fprintf(stderr,"FM_STATUS reads=%llu active=%llu writes=%llu offset=%u\n",polls,blocked,writes,(unsigned)offsetof(GenesisBus,ym_busy_until));}
+static void fm_write(GenesisBus *b,uint8_t port,uint8_t val,uint64_t clk) {
+    if (port&1u) {
+        br_fm_touch(clk);
+        if (!writes++)atexit(fm_result);
+        const uint64_t off=clk%UMK3_MASTER_CYCLES_PER_FRAME;
+        b->ym_busy_until=(uint32_t)(clk-off+((off+41u)/42u+32u)*42u);
+    }
+    ym_write_side_effect(b,port,val,clk);
+}
+static uint8_t fm_read(GenesisBus *b,uint16_t addr,uint64_t clk) {
+    if(!(addr&3u))br_fm_touch(clk);
+    ++polls;
+    uint32_t left=b->ym_busy_until-(uint32_t)clk;
+    int busy=left && left<32*42+42;
+    if(busy)++blocked;
+    if(addr&3u)return 0;
+    return b->ym_status | (busy?128:0);
+}
 
 static uint64_t ym_abs_z80_stamp(void)
 {
     return (uint64_t)g_snd_frame * UMK3_MASTER_CYCLES_PER_FRAME +
-           (uint64_t)machine_z80_stamp();
+           (uint64_t)machine_z80_stamp()+bo_ym_offset();
 }
 
 static uint64_t ym_abs_68k_stamp(void)
@@ -147,16 +189,16 @@ uint32_t gbus_sram_size(const GenesisBus *b)    { return b->sram_present ? b->sr
  *   c>=3,TH=1 -> ?1CB MXYZ     (Mode, X, Y, Z in the low nibble)
  *   c>=4,TH=0 -> ?0SA1111      (sequence terminator)
  */
-static uint8_t pad_read(const GenesisBus *b, int port)
+static uint8_t br_input(const GenesisBus *b, int port)
 {
     uint16_t p  = b->pad[port];                /* GPAD_* bits, 1 = pressed     */
-    uint8_t  th = b->io_data[port] & 0x40;     /* TH select line               */
+    uint8_t  th = (b->io_data[port] | ~b->io_ctrl[port]) & 0x40;     /* TH select line               */
     /* Buttons are active-low (0 = pressed). */
 
     if (b->pad_type[port] == 1) {              /* 6-button extended protocol   */
-        uint8_t c = b->pad_th_count[port];
+        uint8_t c = b->pad_th_count[port]&7u;
         if (th) {                              /* TH = 1 */
-            if (c >= 3)                        /* ?1CB MXYZ (extras)           */
+            if (c == 3)                        /* ?1CB MXYZ (extras)           */
                 return (uint8_t)(0x40
                     | ((p & GPAD_C)    ? 0 : 0x20) | ((p & GPAD_B) ? 0 : 0x10)
                     | ((p & GPAD_MODE) ? 0 : 0x08) | ((p & GPAD_X) ? 0 : 0x04)
@@ -167,10 +209,10 @@ static uint8_t pad_read(const GenesisBus *b, int port)
                 | ((p & GPAD_DOWN)  ? 0 : 0x02) | ((p & GPAD_UP)   ? 0 : 0x01));
         }
         /* TH = 0 */
-        if (c >= 4)                            /* ?0SA1111 (terminator)        */
+        if (c == 3)                            /* ?0SA1111 (terminator)        */
             return (uint8_t)(0x0F
                 | ((p & GPAD_START) ? 0 : 0x20) | ((p & GPAD_A) ? 0 : 0x10));
-        if (c == 3)                            /* ?0SA0000 (signature)         */
+        if (c == 2)                            /* ?0SA0000 (signature)         */
             return (uint8_t)(0x00
                 | ((p & GPAD_START) ? 0 : 0x20) | ((p & GPAD_A) ? 0 : 0x10));
         return (uint8_t)(0x00                  /* ?0SA00DU                     */
@@ -191,6 +233,12 @@ static uint8_t pad_read(const GenesisBus *b, int port)
         | ((p & GPAD_DOWN)  ? 0 : 0x02) | ((p & GPAD_UP) ? 0 : 0x01));
 }
 
+/* TH floats high when the port direction register selects input.
+ * Bits configured for output are read back from the data latch. */
+static uint8_t pad_read(const GenesisBus *b, int port){
+    const uint8_t drive=b->io_ctrl[port]|0x80;
+    return (br_input(b,port)&~drive)|(b->io_data[port]&drive);
+}
 static uint16_t io_read(const GenesisBus *b, uint32_t a)
 {
     switch (a & 0x1E) {
@@ -210,31 +258,22 @@ static uint16_t io_read(const GenesisBus *b, uint32_t a)
  * machine_set_pad (modeling the ~1.5ms read-burst timeout). */
 static void pad_io_tick(GenesisBus *b, int port, uint8_t new_data)
 {
-    if (b->pad_type[port] != 1) { b->pad_th_prev[port] = new_data & 0x40; return; }
-    uint8_t th = new_data & 0x40;
-    if (b->pad_th_prev[port] && !th) {           /* falling edge 1 -> 0 */
-        if (b->pad_th_count[port] < 0xFF) b->pad_th_count[port]++;
-    }
-    b->pad_th_prev[port] = th;
+    uint8_t th = new_data&0x40;
+    if (!(b->io_ctrl[port]&0x40)) { b->pad_th_prev[port]=0x40; return; }
+    unsigned level=b->pad_th_count[port]&7u;
+    if (th && !b->pad_th_prev[port] && b->pad_type[port]==1 && level<4)
+        b->pad_th_count[port]=(uint8_t)(level+1u);
+    b->pad_th_prev[port]=th;
 }
 
 static void io_write(GenesisBus *b, uint32_t a, uint8_t v)
 {
-    /* UMK3 starts each pad transaction by rearming TH as an output.
-     * The controller identification and the six-button read can both run
-     * within one host frame. Do not carry the former's falling edges into
-     * the new read after the game's settling loop. */
-    if (((a & 0x1e)==8 || (a & 0x1e)==10) && v==0x40) {
-        unsigned port=((a & 0x1e)-8)/2;
-        b->pad_th_count[port]=0;
-        b->pad_th_prev[port]=b->io_data[port]&0x40;
-    }
     switch (a & 0x1E) {
         case 0x02: pad_io_tick(b, 0, v); b->io_data[0] = v; break;
         case 0x04: pad_io_tick(b, 1, v); b->io_data[1] = v; break;
         case 0x06: b->io_data[2] = v; break;
-        case 0x08: b->io_ctrl[0] = v; break;
-        case 0x0A: b->io_ctrl[1] = v; break;
+        case 0x08: b->io_ctrl[0] = v; pad_io_tick(b,0,b->io_data[0]); break;
+        case 0x0A: b->io_ctrl[1] = v; pad_io_tick(b,1,b->io_data[1]); break;
         case 0x0C: b->io_ctrl[2] = v; break;
         default: break;
     }
@@ -260,6 +299,9 @@ uint16_t gbus_read16(GenesisBus *b, uint32_t a)
         if (a < 0xC00004u) return gvdp_read_data(b->vdp);
         if (a < 0xC00008u) return gvdp_read_control(b->vdp);
         return gvdp_read_hv_counter(b->vdp);
+    }
+    if (a>=0xA00000u && a<0xA02000u) {
+        extern void umk3_zram_cycle(GenesisBus *);umk3_zram_cycle(b);
     }
     if (a >= 0xA00000u && a < 0xA10000u) {                          /* Z80/FM   */
         if ((a & 0xFFFFu) < 0x2000u) {
@@ -369,16 +411,22 @@ void gbus_write16(GenesisBus *b, uint32_t a, uint16_t v)
             if (b->z80_reset_off && !b->z80_busreq) return;
             snd_trace_68k_write((uint16_t)off, b->z80_ram[off], (uint8_t)(v >> 8),
                                 b->z80_busreq, b->z80_reset_off);  /* [SND-TRACE] */
+            {extern void umk3_zram_cycle(GenesisBus *);umk3_zram_cycle(b);}
             umk3_z80_profile_write(off,b->z80_ram[off],(uint8_t)(v>>8),0);
             b->z80_ram[off] = (uint8_t)(v >> 8); return; }
         if (a >= 0xA04000u && a <= 0xA04003u) {
             uint8_t port = (uint8_t)(a & 3);
-            ym_write_side_effect(b, port, (uint8_t)v, ym_abs_68k_stamp());
+            fm_write(b, port, (uint8_t)v, ym_abs_68k_stamp());
             CHIP_PC_68K(); audio_event_push(STAMP_68K(), port, (uint8_t)v); return;
         }
         return;
     }
     if (a >= 0xA10000u && a < 0xA10020u) { io_write(b, a, (uint8_t)v); return; }
+    if ((a==0xA11100u && b->z80_busreq!=!!(v&0x100u)) ||
+        (a==0xA11200u && b->z80_reset_off!=!!(v&0x100u))) {
+        extern void umk3_sync_bus(GenesisBus *);
+        umk3_sync_bus(b);
+    }
     if (a == 0xA11100u) { b->z80_busreq = (v & 0x0100) ? 1 : 0;
         snd_trace_busreq("REQ", b->z80_busreq); return; }                /* [SND-TRACE] */
     if (a == 0xA11200u) { int o = b->z80_reset_off; b->z80_reset_off = (v & 0x0100) ? 1 : 0;
@@ -422,11 +470,12 @@ void gbus_write8(GenesisBus *b, uint32_t a, uint8_t v)
             if (b->z80_reset_off && !b->z80_busreq) return;
             snd_trace_68k_write((uint16_t)off, b->z80_ram[off], v,
                                 b->z80_busreq, b->z80_reset_off);  /* [SND-TRACE] */
+            { extern void umk3_zram_cycle(GenesisBus *); umk3_zram_cycle(b); }
             umk3_z80_profile_write(off,b->z80_ram[off],v,0);
             b->z80_ram[off] = v; return; }
         if (a >= 0xA04000u && a <= 0xA04003u) {
             uint8_t port = (uint8_t)(a & 3);
-            ym_write_side_effect(b, port, v, ym_abs_68k_stamp());
+            fm_write(b, port, v, ym_abs_68k_stamp());
             CHIP_PC_68K(); audio_event_push(STAMP_68K(), port, v); return;
         }
         return;
@@ -445,10 +494,12 @@ uint8_t gbus_z80_read(GenesisBus *b, uint16_t addr)
     /* YM2612 status: BUSY is clear; timer flags advance on scheduler time. */
     if (addr < 0x6000u) {
         ym_timer_update(b, ym_abs_z80_stamp());
-        return b->ym_status;
+        return fm_read(b,addr,ym_abs_z80_stamp());
     }
+    if ((addr>>8)==0x7fu) {extern void umk3_bus_wait(void);umk3_bus_wait();}
     if (addr < 0x8000u) return 0xFFu;                               /* bank/PSG   */
     /* $8000-$FFFF: banked window into the 68K bus. */
+    extern void umk3_bus_wait(void); umk3_bus_wait();
     uint32_t a68 = ((uint32_t)b->z80_bank << 15) + (uint32_t)(addr - 0x8000u);
     return gbus_read8(b, a68);
 }
@@ -461,16 +512,18 @@ void gbus_z80_write(GenesisBus *b, uint16_t addr, uint8_t val)
         b->z80_ram[off] = val; return; }                           /* RAM+mirror */
     if (addr < 0x6000u) {
         uint8_t port = (uint8_t)(addr & 3);
-        ym_write_side_effect(b, port, val, ym_abs_z80_stamp());
+        fm_write(b, port, val, ym_abs_z80_stamp());
         CHIP_PC_Z80(); audio_event_push(machine_z80_stamp(), port, val); return;
     } /* FM */
     if (addr < 0x6100u) {                                /* $6000 bank register   */
         b->z80_bank = ((b->z80_bank >> 1) | ((val & 1) << 8)) & 0x1FF;
         return;
     }
+    if ((addr>>8)==0x7fu) {extern void umk3_bus_wait(void);umk3_bus_wait();}
     if (addr == 0x7F11u) { CHIP_PC_Z80(); audio_event_push(machine_z80_stamp(), AUDIO_PORT_PSG, val); return; }       /* PSG          */
     if (addr >= 0x8000u) {                                          /* banked window */
-        uint32_t a68 = ((uint32_t)b->z80_bank << 15) + (uint32_t)(addr - 0x8000u);
+        extern void umk3_bus_wait(void); umk3_bus_wait();
+    uint32_t a68 = ((uint32_t)b->z80_bank << 15) + (uint32_t)(addr - 0x8000u);
         gbus_write8(b, a68, val);
     }
 }
